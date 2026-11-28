@@ -1,5 +1,17 @@
 # Runbook: pindah dari Supabase ke Postgres di server
 
+> **Sudah dijalankan — sekarang arsip** (dikonfirmasi Adam 2026-11-28).
+> Produksi melayani dari Postgres lokal lewat Cloudflare Tunnel + systemd, bukan
+> docker compose + Caddy seperti yang ditulis di bawah (CLAUDE.md → "Deploy").
+> Alat yang dipanggil runbook ini (`supabase-catch-up.mjs`,
+> `import-supabase-data.sh`, `storage-migrate.mjs`) sudah dihapus dari repo;
+> ambil dari riwayat git kalau perlu:
+> `git log --diff-filter=D --oneline -- scripts/storage-migrate.mjs`, lalu
+> `git show <sha>^:scripts/<nama>`.
+>
+> **Yang masih terbuka: bagian D** — env Supabase, halaman legal tiap situs, dan
+> penghapusan project Supabase (jendela 30 hari sudah lewat).
+
 Fase 5 dari [`docs/plans/remove-supabase.md`](../plans/remove-supabase.md).
 Dijalankan **Adam**, sekali. Setiap perintah di bawah sudah dijalankan persis
 seperti tertulis dalam gladi lokal (lihat "Gladi" di akhir) — dengan stack

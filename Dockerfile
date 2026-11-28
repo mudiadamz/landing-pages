@@ -84,11 +84,11 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 # Runner migration untuk service `migrate` di docker-compose.yml, dan alat
-# cutover/latihan restore (docs/runbooks/cutover-supabase.md) yang dijalankan
-# lewat `docker compose run app node scripts/…` — di dalam jaringan compose dan
-# langsung ke volume /srv/storage. Hanya butuh `pg`, yang sudah ada di jejak
-# standalone karena lib/backend memakainya.
-COPY --from=builder --chown=nextjs:nodejs /app/scripts/migrate.mjs /app/scripts/storage-migrate.mjs /app/scripts/restore-verify.mjs ./scripts/
+# latihan restore yang dijalankan lewat `docker compose run app node scripts/…`
+# — di dalam jaringan compose dan langsung ke volume /srv/storage. Hanya butuh
+# `pg`, yang sudah ada di jejak standalone karena lib/backend memakainya.
+# (storage-migrate.mjs, alat cutover dari Supabase, dihapus 2026-11-28.)
+COPY --from=builder --chown=nextjs:nodejs /app/scripts/migrate.mjs /app/scripts/restore-verify.mjs ./scripts/
 COPY --from=builder --chown=nextjs:nodejs /app/db/migrations ./db/migrations
 
 # File unggahan (lib/backend/storage.ts). Direktori dibuat di sini dengan

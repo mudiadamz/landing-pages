@@ -97,8 +97,8 @@ langsung. **Tidak ada user yang perlu reset sandi.** Identitas Google ada di
 | 2 | Storage sendiri (disk + URL bertanda) | M | ✅ |
 | 3 | Auth sendiri (sesi, sandi, Google) | **L, paling berisiko** | ✅ |
 | 4 | Postgres pindah ke server sendiri | M | ✅ |
-| 5 | Cutover produksi | S, butuh jendela pemeliharaan | 🟡 runbook siap & digladikan; eksekusi di produksi = Adam |
-| 6 | Bersih-bersih & penghapusan project Supabase | S | ✅ kode; 🟡 hapus project = Adam (30 hari sesudah cutover) |
+| 5 | Cutover produksi | S, butuh jendela pemeliharaan | ✅ produksi jalan di Postgres sendiri (dikonfirmasi Adam 2026-11-28) |
+| 6 | Bersih-bersih & penghapusan project Supabase | S | ✅ kode; ✅ alat cutover dihapus (2026-11-28); 🟡 runbook bagian D (env, halaman legal, hapus project) = Adam — jendela 30 hari sudah lewat |
 
 **Urutannya tidak bisa dibalik di satu titik:** database pindah **paling
 akhir**. GoTrue dan storage-api menempel ke Postgres Supabase (skema `auth` milik
@@ -445,12 +445,16 @@ ulangi latihan restore dengan backup produksi sungguhan setelah cutover.
 
 ---
 
-## Fase 5 — cutover produksi 🟡 siap & digladikan — menunggu Adam
+## Fase 5 — cutover produksi ✅
 
 **Runbook: [`docs/runbooks/cutover-supabase.md`](../runbooks/cutover-supabase.md).**
-Semua perintahnya sudah dijalankan persis seperti tertulis; yang belum hanyalah
-menjalankannya di server produksi, yang tidak bisa dari mesin ini dan memang
-keputusan Adam.
+Sudah dijalankan: produksi melayani dari Postgres lokal (lihat CLAUDE.md →
+"Deploy", diperiksa 2026-09-23), dikonfirmasi Adam 2026-11-28. Topologi yang
+akhirnya jalan berbeda dari yang ditulis di runbook — Cloudflare Tunnel +
+systemd di mesin WSL2, bukan docker compose + Caddy — jadi baca runbook sebagai
+riwayat, bukan sebagai gambaran server.
+
+Paragraf di bawah ditulis sebelum cutover dan dibiarkan apa adanya.
 
 **Alat (baru di fase ini):** `scripts/supabase-catch-up.mjs` — menyamakan skema
 Supabase dengan baseline tanpa CLI (7 migration `20260919*` + `20260921` +
@@ -501,7 +505,7 @@ Tulisan ke database baru sejak C6 tidak ikut kembali.
 
 ---
 
-## Fase 6 — bersih-bersih ✅ (kode) · 🟡 penghapusan project = Adam, 30 hari sesudah cutover
+## Fase 6 — bersih-bersih ✅ (kode) · 🟡 penghapusan project = Adam
 
 **Dikerjakan:**
 
@@ -529,10 +533,17 @@ berbentuk supabase-js tanpa tipe. Tes itulah satu-satunya yang memastikan setiap
 kolom yang disebut kode memang ada, jadi tetap.
 
 **Sisa `supabase` di repo, semuanya disengaja:** `db/migrations/_archive/`
-(riwayat), dokumen rencana & runbook, alat cutover (`supabase-catch-up.mjs`,
-`import-supabase-data.sh`, `storage-migrate.mjs export`), dan komentar yang
-menjelaskan perilaku yang ditiru (bentuk API supabase-js, batas PostgREST, hash
-GoTrue).
+(riwayat), dokumen rencana & runbook, route `app/storage/v1/object/…` (path
+lama Supabase, dilayani dari disk sendiri, supaya URL tersimpan cukup diganti
+host-nya), dan komentar yang menjelaskan perilaku yang ditiru (bentuk API
+supabase-js, batas PostgREST, hash GoTrue).
+
+**Alat cutover dihapus 2026-11-28** sesudah cutover dikonfirmasi:
+`supabase-catch-up.mjs`, `import-supabase-data.sh`, `storage-migrate.mjs`
+(beserta `tests/db/storage-migrate.test.ts`, dan baris COPY-nya di
+`Dockerfile`). Kalau butuh lagi, ambil dari riwayat:
+`git log --diff-filter=D --oneline -- scripts/storage-migrate.mjs` lalu
+`git show <sha>^:scripts/storage-migrate.mjs`.
 
 **Untuk Adam, sesudah cutover:** bagian D runbook — hapus env Supabase, periksa
 halaman legal tiap situs di database, dan setelah 30 hari tanpa jalan mundur:

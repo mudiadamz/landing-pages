@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
       if (insertError.code === "23505") {
         return NextResponse.json({ received: true, duplicate: true });
       }
-      console.error("[resend-inbound] Supabase insert error:", insertError);
+      console.error("[resend-inbound] insert error:", insertError);
       return NextResponse.json({ error: "Failed to store email" }, { status: 500 });
     }
 
