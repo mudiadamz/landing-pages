@@ -1,9 +1,8 @@
 import { redirect } from "next/navigation";
-import { deniedPath } from "@/lib/panel-view";
 import { requireFeature } from "@/lib/actions/profiles";
 import { getHero } from "@/lib/actions/site-settings";
-import { editingSite } from "@/lib/site-resolve";
-import { PanelSiteFilter } from "@/components/panel-site-filter";
+import { editingSite, listSites } from "@/lib/site-resolve";
+import { SiteScopeNotice } from "@/components/site-scope-notice";
 import { HeroForm } from "./hero-form";
 import { PanelPageHeader } from "@/components/panel-page-header";
 import { translator } from "@/lib/i18n";
@@ -12,18 +11,18 @@ import { requestLocale } from "@/lib/i18n/request";
 export default async function HeroSettingsPage() {
   const t = translator(await requestLocale());
   const ok = await requireFeature("hero");
-  if (!ok) redirect(deniedPath("hero"));
+  if (!ok) redirect("/panel");
 
   // Which storefront's hero — not the host, which is always the canonical domain
   // here because the panel only runs there.
-  const site = await editingSite();
+  const [site, sites] = await Promise.all([editingSite(), listSites()]);
   const hero = await getHero(site.id);
 
   return (
     <div className="space-y-6">
       <PanelPageHeader backHref="/panel" title={t("panel.titleHero")} />
 
-      <PanelSiteFilter />
+      <SiteScopeNotice host={site.host} name={site.name} siteCount={sites.length} />
 
       <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-sm">
         <p className="text-sm text-[var(--muted)] mb-6">

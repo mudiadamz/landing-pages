@@ -3,9 +3,9 @@ import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { createClient } from "@/lib/db/server";
+import { createClient } from "@/lib/supabase/server";
 import { getLandingPageForCheckout, getRelatedProducts, getProductsByIds } from "@/lib/actions/landing-pages";
-import { isFreeProduct, isUpcoming } from "@/lib/product-status";
+import { isUpcoming } from "@/lib/product-status";
 import { previewLabelText } from "@/lib/preview-label";
 import { ComingSoon } from "@/components/coming-soon";
 import { getPublicReviews, getReviewCount } from "@/lib/actions/reviews";
@@ -24,9 +24,6 @@ import { Button } from "@/components/ui/button";
 import { GuaranteeBadge, PaymentMethodsRow } from "@/components/trust-badges";
 import { RelatedProducts } from "@/components/related-products";
 import { ProductGallery } from "@/components/product-gallery";
-import { ProductTypeBadge } from "@/components/order-status-badge";
-import { deliversFile, normalizeProductType } from "@/lib/product-type";
-import { isSoldOut } from "@/lib/product-status";
 import { getMyLike } from "@/lib/actions/likes";
 import { ProductActionsMenu } from "@/components/product-actions";
 import { ViewTracker } from "@/components/view-tracker";
@@ -84,7 +81,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!page) return { title: "Checkout" };
   const description = buildMetaDescription(
     page.long_description,
-    `${page.title} — produk siap pakai. Preview gratis, beli, langsung pakai.`,
+    `${page.title} — produk digital siap pakai. Preview gratis, beli, download, pakai.`,
   );
   const url = `/checkout/${slug}`;
   const ogImage = page.thumbnail_landscape_url || page.thumbnail_url;
@@ -100,7 +97,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function CheckoutPage({ params, searchParams }: Props) {
   const { slug } = await params;
-  const [db, page, sp, site, locale] = await Promise.all([
+  const [supabase, page, sp, site, locale] = await Promise.all([
     createClient(),
     getCheckoutPage(slug),
     searchParams,
@@ -113,7 +110,7 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
   const adHeadline = sanitizeAdHeadline(sp.h);
   const [{ data: { user } }, reviews, reviewCount, related, liked, bundleItems, pickedRelated] =
     await Promise.all([
-    db.auth.getUser(),
+    supabase.auth.getUser(),
     getPublicReviews(page.id, 5),
     getReviewCount(page.id),
     getRelatedProducts(page.id, page.category_id ?? null, 5),
@@ -158,30 +155,19 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
   const priceDiscount = page.price_discount ?? 0;
   const hasDiscount = !isFree && priceDiscount > 0;
   const displayPrice = hasDiscount ? priceDiscount : price;
-  // Same rule the database enforces on lp_purchases — see isFreeProduct.
-  const showAsFree = isFreeProduct(page);
+  const showAsFree = isFree || displayPrice <= 0;
   const discountPct = hasDiscount && price > 0 ? Math.round(((price - priceDiscount) / price) * 100) : 0;
   const soldCount = page.sold_count ?? 0;
   const rating = page.rating != null && page.rating > 0 ? Number(page.rating) : null;
 
   // Publisher-configurable preview-button label + the CTA note shown above the buy button.
   const previewButtonLabel = previewLabelText(page.preview_label);
-  const soldOut = isSoldOut(page);
-  // Shown only when it is genuinely scarce. A tracked stock of 40 is not news,
-  // and an untracked one (null) is not a number at all.
-  const stockLeft =
-    normalizeProductType(page.product_type) === "physical" &&
-    page.stock != null &&
-    page.stock > 0 &&
-    page.stock <= 10
-      ? page.stock
-      : null;
   const ctaNote = page.cta_note?.trim() || null;
 
   const canonicalUrl = `${SITE_URL}/checkout/${page.slug}`;
   const metaDescription = buildMetaDescription(
     page.long_description,
-    `${page.title} — produk siap pakai.`,
+    `${page.title} — produk digital siap pakai.`,
   );
   // No aggregateRating yet — emitting one without a review count reads as
   // manufactured and trips structured-data validators (see audit B6).
@@ -192,7 +178,7 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
     description: metaDescription,
     ...(heroThumb ? { image: [heroThumb] } : {}),
     url: canonicalUrl,
-    brand: { "@type": "Brand", name: "Storefront" },
+    brand: { "@type": "Brand", name: "ADM.UIUX" },
     offers: {
       "@type": "Offer",
       price: showAsFree ? 0 : displayPrice,
@@ -269,18 +255,6 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
                   <p className="text-sm font-medium text-[var(--primary)]">{adHeadline}</p>
                 )}
                 <h1 className="text-xl font-semibold text-foreground">{page.title}</h1>
-                {/* What kind of thing this is, BEFORE paying. A haircut listed
-                    exactly like an ebook is the catalog lying by omission; the
-                    badge renders for nothing but digital, which is the shape
-                    every other listing on this page already assumes. */}
-                {!deliversFile(normalizeProductType(page.product_type)) && (
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    <ProductTypeBadge type={normalizeProductType(page.product_type)} />
-                    {page.fulfillment_note && (
-                      <span className="text-sm text-[var(--muted)]">{page.fulfillment_note}</span>
-                    )}
-                  </div>
-                )}
               </div>
               <ProductActionsMenu
                 variant="inline"
@@ -417,38 +391,18 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
               {ctaNote && (
                 <p className="text-center text-sm text-[var(--muted)]">{ctaNote}</p>
               )}
-              {/* Sold out replaces the buy control rather than disabling it: a
-                  greyed-out button invites a retry, and the checkout API would
-                  refuse that retry anyway. Stock is only ever a thing for
-                  physical goods that the seller chose to track. */}
-              {soldOut ? (
-                <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)]/50 px-4 py-5 text-center">
-                  <p className="font-medium text-foreground">{t("product.soldOut", undefined, locale)}</p>
-                  <p className="mt-1 text-sm text-[var(--muted)]">
-                    {t("product.soldOutNote", undefined, locale)}
-                  </p>
-                </div>
-              ) : (
-                <>
-                  {stockLeft !== null && (
-                    <p className="text-center text-sm text-[var(--muted)]">
-                      {t("product.stockLeft", { count: stockLeft }, locale)}
-                    </p>
-                  )}
-                  <CheckoutForm
-                    page={page}
-                    isLoggedIn={!!user}
-                    showAsFree={showAsFree}
-                    purchaseLink={page.purchase_link?.trim() || null}
-                    calendarHref={
-                      page.cta_action === "calendar" && page.event_start?.trim()
-                        ? `/api/calendar/${page.slug}`
-                        : null
-                    }
-                    ctaLabel={page.cta_label?.trim() || null}
-                  />
-                </>
-              )}
+              <CheckoutForm
+                page={page}
+                isLoggedIn={!!user}
+                showAsFree={showAsFree}
+                purchaseLink={page.purchase_link?.trim() || null}
+                calendarHref={
+                  page.cta_action === "calendar" && page.event_start?.trim()
+                    ? `/api/calendar/${page.slug}`
+                    : null
+                }
+                ctaLabel={page.cta_label?.trim() || null}
+              />
               {!showAsFree && <PaymentMethodsRow className="pt-1" />}
             </div>
 

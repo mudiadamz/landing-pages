@@ -1,16 +1,19 @@
 import { redirect } from "next/navigation";
-import { createAdminClient } from "@/lib/db/admin";
-import { currentSiteId } from "@/lib/site-resolve";
 import type { MessageKey } from "@/lib/i18n";
 import Link from "next/link";
-import { createClient } from "@/lib/db/server";
+import { createClient } from "@/lib/supabase/server";
 import { signOut } from "@/lib/actions/auth";
 import { getPurchasesForUser } from "@/lib/actions/purchases";
 import { getMyFavorites } from "@/lib/actions/likes";
-import { standingLabel } from "@/lib/profile-utils";
-import { getProfile } from "@/lib/actions/profiles";
+import {
+  normalizeRole,
+  normalizePublisherStatus,
+  roleLabel as roleLabelFor,
+  type PublisherStatus,
+} from "@/lib/profile-utils";
 import { ProfileForm } from "./profile-form";
 import { AvatarForm } from "./avatar-form";
+import { PublisherCard } from "./publisher-card";
 import { VerifyEmailRow } from "./verify-email-row";
 import { PanelPageHeader } from "@/components/panel-page-header";
 import { translator } from "@/lib/i18n";
@@ -38,21 +41,34 @@ function formatDate(value?: string | null) {
 
 // textKey, not text: this map is module scope, so a resolved string here would
 // be whichever language rendered first for every request after it.
+const PUBLISHER_BADGE: Record<PublisherStatus, { textKey: MessageKey; className: string } | null> = {
+  none: null,
+  approved: null, // already carried by the role badge
+  pending: {
+    textKey: "panel.publisherPending",
+    className: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
+  },
+  rejected: {
+    textKey: "panel.publisherRejected",
+    className: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300",
+  },
+};
+
 export default async function ProfilePage() {
   const t = translator(await requestLocale());
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
   const [{ data: row }, purchases, favorites] = await Promise.all([
-    db
+    supabase
       .from("lp_profiles")
       // One string literal, deliberately: supabase-js infers the row type from
       // the literal, and a concatenated expression collapses it to an error type.
       .select(
-        "id, full_name, email_verified_at, avatar_url",
+        "id, full_name, role, publisher_status, publisher_reject_note, email_verified_at, avatar_url, publisher_display_name, publisher_real_name, publisher_address, publisher_bank_name, publisher_bank_holder, publisher_bank_account, publisher_terms_accepted_at, publisher_applied_at",
       )
       .eq("id", user.id)
       .single(),
@@ -60,23 +76,21 @@ export default async function ProfilePage() {
     getMyFavorites(),
   ]);
 
-  // Kedudukan diturunkan, bukan dibaca dari satu kolom (Fase 5).
-  const me = await getProfile();
-  const standing = {
-    isPlatform: !!me?.is_platform,
-    businessRole: me?.business_role ?? null,
-  };
+  const role = row ? normalizeRole(row.role) : "customer";
+  const publisherStatus = normalizePublisherStatus(row?.publisher_status);
   const fullName =
     row?.full_name?.trim() || (user.user_metadata?.full_name as string | undefined)?.trim() || "";
   const email = user.email ?? null;
   const avatarUrl = row?.avatar_url ?? "";
   const verified = !!row?.email_verified_at;
+  const publisherBadge = PUBLISHER_BADGE[publisherStatus];
 
-  const roleClass = standing.isPlatform
-    ? "bg-[var(--primary)]/15 text-[var(--primary)]"
-    : standing.businessRole
-      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300"
-      : "bg-[var(--accent-subtle)] text-[var(--muted)]";
+  const roleClass =
+    role === "admin"
+      ? "bg-[var(--primary)]/15 text-[var(--primary)]"
+      : role === "publisher"
+        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300"
+        : "bg-[var(--accent-subtle)] text-[var(--muted)]";
 
   return (
     <div className="space-y-5">
@@ -94,8 +108,15 @@ export default async function ProfilePage() {
             <p className="mt-0.5 break-all text-sm text-[var(--muted)]">{email || "—"}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <span className={`inline-flex rounded-md px-2.5 py-1 text-xs font-medium ${roleClass}`}>
-                {standingLabel(standing)}
+                {roleLabelFor(role)}
               </span>
+              {publisherBadge && (
+                <span
+                  className={`inline-flex rounded-md px-2.5 py-1 text-xs font-medium ${publisherBadge.className}`}
+                >
+                  {t(publisherBadge.textKey)}
+                </span>
+              )}
               <span className="text-xs text-[var(--muted)]">
                 Bergabung {formatDate(user.created_at)}
               </span>
@@ -123,6 +144,31 @@ export default async function ProfilePage() {
           <p className="mt-0.5 text-xs text-[var(--primary)]">{t("panel.viewAll")}</p>
         </Link>
       </div>
+
+      {/* Publisher */}
+      <section className="rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
+        <header className="border-b border-[var(--border)] bg-[var(--background)]/50 p-4 sm:px-6">
+          <h2 className="text-base font-semibold text-foreground">{t("panel.rolePublisher")}</h2>
+          <p className="mt-0.5 text-sm text-[var(--muted)]">{t("panel.publisherStatusIntro")}</p>
+        </header>
+        <div className="p-4 sm:p-6">
+          <PublisherCard
+            role={role}
+            status={publisherStatus}
+            info={{
+              displayName: row?.publisher_display_name ?? null,
+              realName: row?.publisher_real_name ?? null,
+              address: row?.publisher_address ?? null,
+              bankName: row?.publisher_bank_name ?? null,
+              bankHolder: row?.publisher_bank_holder ?? null,
+              bankAccount: row?.publisher_bank_account ?? null,
+              termsAcceptedAt: row?.publisher_terms_accepted_at ?? null,
+              appliedAt: row?.publisher_applied_at ?? null,
+              rejectNote: row?.publisher_reject_note ?? null,
+            }}
+          />
+        </div>
+      </section>
 
       {/* Email + verification, next to the address it concerns. */}
       <section className="rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm">

@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
-import { deniedPath } from "@/lib/panel-view";
 import { requireAdmin } from "@/lib/actions/profiles";
-import { getPanelPalette, getPanelSkin } from "@/lib/actions/site-settings";
+import { getPanelPalette } from "@/lib/actions/site-settings";
 import { AppearanceForm } from "./appearance-form";
 import { PanelPageHeader } from "@/components/panel-page-header";
 import { translator } from "@/lib/i18n";
@@ -11,8 +10,8 @@ export const metadata = { title: "Tampilan" };
 
 export default async function AppearancePage() {
   const t = translator(await requestLocale());
-  if (!(await requireAdmin())) redirect(deniedPath("appearance"));
-  const [palette, skin] = await Promise.all([getPanelPalette(), getPanelSkin()]);
+  if (!(await requireAdmin())) redirect("/panel");
+  const palette = await getPanelPalette();
 
   return (
     <div className="space-y-5">
@@ -24,7 +23,7 @@ export default async function AppearancePage() {
         {t("panel.paletteForAfter")}
       </p>
 
-      <AppearanceForm initial={palette} initialSkin={skin} />
+      <AppearanceForm initial={palette} />
     </div>
   );
 }

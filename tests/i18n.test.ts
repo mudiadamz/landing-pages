@@ -144,6 +144,9 @@ describe("dictionary integrity", () => {
     Domain: ["panel.navDomains", "sites.domain"],
     "Identitas situs": ["panel.navBranding", "sites.identity"],
     Halaman: ["content.tabPages", "panel.navPages"],
+    // A dashboard stat ("how many buyers") beside a role name ("this user is a
+    // buyer"). English already splits them: "Buyers" and "Buyer".
+    Pembeli: ["panel.dashBuyers", "panel.roleCustomer"],
     // The sales section heading (plural in English) vs the invoice's label for
     // the one person being billed.
     Pelanggan: ["sales.customer", "sales.customers"],
@@ -165,46 +168,10 @@ describe("dictionary integrity", () => {
     // splits them: "Source" for the analytics column, "Sources" for the list.
     Sumber: ["analytics.source", "chat.sources"],
     // Re-check a domain's DNS vs re-send a chat message that failed.
-    "Coba lagi": ["common.retry", "sites.tryAgain", "chat.retry"],
-    Pulihkan: ["panel.customJsRestore", "sales.restore"],
-    Founder: ["content.tabFounder", "content.rolePlaceholder"],
+    "Coba lagi": ["sites.tryAgain", "chat.retry"],
     // The 404 page's way out vs the enquiry route for a plan with no price on it.
     // English is already free to split them ("Contact us" / "Get in touch").
     "Hubungi kami": ["notFound.contact", "plan.contactUs"],
-    // The panel account menu's row label vs the chat's own appearance setting.
-    // Two different preference screens; neither should move when the other is
-    // reworded.
-    Tema: ["panel.themeLabel", "chat.theme"],
-    // The standing somebody holds vs the sidebar group that leads to the
-    // cross-business screens. Same word, two jobs: one names a person, the other
-    // names a section, and English may well want "Platform operator" for the first.
-    Platform: ["panel.rolePlatform", "panel.navGroupPlatform"],
-    // The customer panel's first tab vs the analytics dashboard's first tab.
-    // Unrelated screens for unrelated audiences; renaming one must not move the
-    // other, and English may want "Overview" for one and "Summary" for the other.
-    Ringkasan: ["panel.navOverview", "analytics.tabOverview"],
-    // The panel's sidebar destination vs the analytics/sales column heading for
-    // one product. English already splits them ("Products" / "Product"), and a
-    // shortened nav label has no business shortening a table header.
-    Produk: ["panel.navProducts", "analytics.product"],
-    // Two empty states on two screens: the product list with nothing in it, vs
-    // the sales screen before anything has sold. Each gets its own hint line
-    // beside it, so they are reworded independently.
-    "Belum ada produk.": ["panel.noProducts", "sales.noProducts"],
-    // An event's end time vs an order that has been fulfilled. English already
-    // splits them ("End" / "Completed"); in Indonesian they collide by accident.
-    Selesai: ["product.eventEnd", "order.statusDone"],
-    // The EPUB reader's page counter vs the blog's post pager. Same sentence,
-    // two unrelated surfaces — one counts pages inside one book, the other
-    // counts pages of a list — and English may well want "of" vs "page … of".
-    "Halaman {page} dari {total}": ["reader.pageOf", "blog.pageOf"],
-    // A review's "verified purchase" badge vs a domain whose ownership was
-    // proven. Same word in Indonesian, two unrelated claims — English already
-    // wants "Verified buyer" for one of them.
-    Terverifikasi: ["home.verified", "domains.stateVerified"],
-    // A storefront's on/off switch vs a custom domain that is actually serving.
-    // The second is a state we observe, the first one somebody sets.
-    Aktif: ["sites.active", "domains.stateLive"],
   };
 
   it("has no UNDECLARED duplicate values", () => {

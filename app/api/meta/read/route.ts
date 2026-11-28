@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { createAdminClient } from "@/lib/db/admin";
-import { createClient } from "@/lib/db/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { sendMetaReadEvent, READ_THRESHOLD_MS } from "@/lib/meta-capi";
 
 /**
@@ -14,7 +14,7 @@ import { sendMetaReadEvent, READ_THRESHOLD_MS } from "@/lib/meta-capi";
  * event id so the two dedupe.
  */
 
-const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://admuiux.com").replace(/\/$/, "");
 
 function clientIp(req: Request): string | null {
   const xff = req.headers.get("x-forwarded-for");
@@ -56,8 +56,8 @@ export async function POST(req: Request) {
       if (banned) return new NextResponse(null, { status: 204 });
     }
     try {
-      const db = await createClient();
-      const { data } = await db.auth.getUser();
+      const supabase = await createClient();
+      const { data } = await supabase.auth.getUser();
       if (data.user) {
         const { data: prof } = await admin
           .from("lp_profiles")

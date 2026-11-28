@@ -9,7 +9,6 @@
  * reading "Anda" / "MbahGPT" on every turn never were.
  */
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@/lib/i18n/client";
 import { Markdown } from "./markdown";
@@ -220,20 +219,12 @@ export function Transcript({
   messages,
   live,
   failure,
-  canUpgrade,
   onRetry,
   onEdit,
 }: {
   messages: ChatMessageRow[];
   live: LiveReply | null;
   failure: ChatFailure | null;
-  /**
-   * Whether this storefront has a tier to sell this visitor. False turns the two
-   * upgrade offers below back into plain statements — a locked feature is worth
-   * naming even where nothing can be done about it, but a button that leads to a
-   * 404 is not.
-   */
-  canUpgrade: boolean;
   onRetry: (text: string, files: PendingFile[]) => void;
   onEdit: (text: string) => void;
 }) {
@@ -243,22 +234,10 @@ export function Transcript({
   if (empty) {
     return (
       <div className="mt-[16vh] flex flex-col items-center gap-1 text-center text-[var(--muted)]">
-        {/* A ring of brass rather than a filled disc: the poster's marks are all
-            outline and rule work, and a solid blob of accent is the one shape it
-            never uses. */}
-        <div className="mb-3 grid h-14 w-14 place-items-center rounded-full border border-[var(--rule)] bg-[var(--accent-subtle)] text-xl text-[var(--accent)]">
+        <div className="mb-2 grid h-12 w-12 place-items-center rounded-full bg-[var(--accent-subtle)] text-xl text-[var(--primary)]">
           ✦
         </div>
-        <p className="m-0 font-[family-name:var(--font-auman)] text-2xl text-foreground">
-          {t("chat.emptyTitle")}
-        </p>
-        {/* The flourish between title and instruction — the poster puts one under
-            every heading, and it is the cheapest part of the identity to carry. */}
-        <div aria-hidden className="my-1 flex items-center gap-2 text-[var(--accent)]">
-          <span className="h-px w-8 bg-[var(--rule)]" />
-          <span className="text-[0.6rem]">❖</span>
-          <span className="h-px w-8 bg-[var(--rule)]" />
-        </div>
+        <p className="m-0 text-base font-semibold text-foreground">{t("chat.emptyTitle")}</p>
         <p className="m-0 max-w-sm text-sm">{t("chat.emptyBody")}</p>
       </div>
     );
@@ -308,20 +287,7 @@ export function Transcript({
               </div>
             )}
             {live.webSearch && <div className={CHIP}>{webChipText(live, t)}</div>}
-            {/* The one chip that names something the reader can DO something
-                about, so it is the one chip that is a link. The rest report what
-                happened; this reports what did not, and why. */}
-            {live.webLocked &&
-              (canUpgrade ? (
-                <Link
-                  href="/upgrade"
-                  className={`${CHIP} transition-colors hover:border-[var(--primary)] hover:text-foreground`}
-                >
-                  {`🔒 ${t("chat.webLocked")} →`}
-                </Link>
-              ) : (
-                <div className={CHIP}>{`🔒 ${t("chat.webLocked")}`}</div>
-              ))}
+            {live.webLocked && <div className={CHIP}>{`🔒 ${t("chat.webLocked")}`}</div>}
             {live.reasoning && (
               <ThinkingPanel
                 reasoning={live.reasoning}
@@ -351,20 +317,7 @@ export function Transcript({
           <p className="m-0 text-red-600 dark:text-red-400">{failure.message}</p>
           {/* Retyping a long prompt because the server blipped is pure friction, so
               the failed message stays one click from being sent again. */}
-          <div className="mt-2 flex flex-wrap gap-2">
-            {/* Only when the server said a bigger plan would have taken the
-                message. This is the wall /upgrade was written for — the reader is
-                stopped, holding a prompt, and the fix is one click rather than a
-                page they have to know exists. It leads the row, ahead of Retry,
-                because retrying is exactly what will not work. */}
-            {failure.upgrade && canUpgrade && (
-              <Link
-                href="/upgrade"
-                className="rounded-lg bg-[var(--primary)] px-2.5 py-1 text-xs text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
-              >
-                {t("plan.upgrade")}
-              </Link>
-            )}
+          <div className="mt-2 flex gap-2">
             <button
               type="button"
               onClick={() => onRetry(failure.text, failure.files)}

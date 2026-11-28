@@ -1,9 +1,8 @@
 import { redirect } from "next/navigation";
-import { deniedPath } from "@/lib/panel-view";
-import { requireSiteAdmin } from "@/lib/actions/profiles";
+import { requireAdmin } from "@/lib/actions/profiles";
 import { getTracking } from "@/lib/actions/site-settings";
-import { editingSite } from "@/lib/site-resolve";
-import { PanelSiteFilter } from "@/components/panel-site-filter";
+import { editingSite, listSites } from "@/lib/site-resolve";
+import { SiteScopeNotice } from "@/components/site-scope-notice";
 import { TrackingForm } from "./tracking-form";
 import { PanelPageHeader } from "@/components/panel-page-header";
 import { translator } from "@/lib/i18n";
@@ -13,9 +12,9 @@ export const metadata = { title: "Tracking" };
 
 export default async function TrackingPage() {
   const t = translator(await requestLocale());
-  if (!(await requireSiteAdmin())) redirect(deniedPath("tracking"));
+  if (!(await requireAdmin())) redirect("/panel");
 
-  const site = await editingSite();
+  const [site, sites] = await Promise.all([editingSite(), listSites()]);
   const tracking = await getTracking(site.id);
   const fromEnv = !!process.env.NEXT_PUBLIC_GTM_ID;
 
@@ -23,7 +22,7 @@ export default async function TrackingPage() {
     <div className="space-y-6">
       <PanelPageHeader backHref="/panel" title={t("panel.navTracking")} />
 
-      <PanelSiteFilter />
+      <SiteScopeNotice host={site.host} name={site.name} siteCount={sites.length} />
 
       <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-sm">
         <h2 className="text-base font-semibold">{t("panel.gtmHeading")}</h2>
@@ -32,13 +31,7 @@ export default async function TrackingPage() {
           <code className="rounded bg-[var(--background)] px-1">GTM-XXXXXXX</code>
           {t("panel.gtmIntroAfter")}
         </p>
-        <TrackingForm
-          key={site.id}
-          initialGtmId={tracking.gtmId}
-          initialTawkPropertyId={tracking.tawkPropertyId}
-          initialTawkWidgetId={tracking.tawkWidgetId}
-          siteId={site.id}
-        />
+        <TrackingForm key={site.id} initialGtmId={tracking.gtmId} siteId={site.id} />
         {fromEnv && (
           <p className="mt-3 text-xs text-[var(--muted)]">
             {t("panel.gtmEnvBefore")}{" "}

@@ -1,8 +1,6 @@
 import { redirect } from "next/navigation";
-import { deniedPath } from "@/lib/panel-view";
-import { PanelSiteFilter } from "@/components/panel-site-filter";
 import Link from "next/link";
-import { requireSiteAdmin } from "@/lib/actions/profiles";
+import { requireAdmin } from "@/lib/actions/profiles";
 import { getAnalytics, type Range } from "@/lib/actions/analytics";
 import { getProductSummaries } from "@/lib/actions/product-insights";
 import { AnalyticsDashboard } from "./analytics-dashboard";
@@ -24,7 +22,7 @@ export default async function AnalyticsPage({
   searchParams: Promise<{ range?: string }>;
 }) {
   const t = translator(await requestLocale());
-  if (!(await requireSiteAdmin())) redirect(deniedPath("analytics"));
+  if (!(await requireAdmin())) redirect("/panel");
 
   const sp = await searchParams;
   const parsed = Number(sp.range) as Range;
@@ -40,7 +38,6 @@ export default async function AnalyticsPage({
 
   return (
     <div className="space-y-6">
-      <PanelSiteFilter />
       <PanelPageHeader
         backHref="/panel"
         title={t("panel.navAnalytics")}

@@ -1,17 +1,9 @@
 "use server";
 
-import { createAdminClient } from "@/lib/db/admin";
-import { getProfile, requireFeature, currentSiteStanding } from "./profiles";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getProfile, requireFeature } from "./profiles";
 import { fetchAllRows } from "@/lib/paginate";
 import { panelScope } from "@/lib/site-scope";
-import {
-  isOpenOrder,
-  normalizeFulfillment,
-  normalizeProductType,
-  type FulfillmentStatus,
-  type ProductType,
-} from "@/lib/product-type";
-import { normalizeShipping, type ShippingAddress } from "@/lib/shipping";
 
 /**
  * Everything /panel/sales needs, in one role-scoped read.
@@ -45,15 +37,6 @@ export type RecentSale = {
   method: string | null;
   revoked: boolean;
   productTitle: string;
-  productType: ProductType;
-  /** Where the seller has got to with this order. Never an access statement. */
-  fulfillment: FulfillmentStatus;
-  /**
-   * Where to send it, as captured at order time. Null for anything that ships
-   * nowhere — and for physical orders placed before the column existed, which
-   * is a gap the seller has to close by asking, not a bug.
-   */
-  shipping: ShippingAddress | null;
   buyerName: string | null;
   buyerEmail: string | null;
 };
@@ -68,13 +51,6 @@ export type SalesOverview = {
   productCount: number;
   /** Distinct buyers. Global scope only — 0 for a publisher's own view. */
   buyerCount: number;
-  /**
-   * Orders still waiting on the seller (pending or processing).
-   *
-   * Counted over every purchase in scope, not just the recent page: a queue you
-   * can only see the first 25 of is a queue that grows behind you.
-   */
-  openOrders: number;
   products: SalesProductRow[];
   recent: RecentSale[];
 };
@@ -86,28 +62,21 @@ export async function getSalesOverview(): Promise<SalesOverview | null> {
   const profile = await getProfile();
   if (!profile) return null;
 
-  // "Hanya produk saya" berlaku untuk STAFF: mereka menjual di dalam business
-  // orang lain, jadi angka yang mereka lihat adalah angka mereka sendiri.
-  const standing = await currentSiteStanding();
-  // A publisher who is nobody else here sees only their own numbers. Since Fase 5
-  // the "nobody else" half is asked of this site: Platform, and anyone who runs
-  // the business that owns it, get the global figures.
-  const sellerOnly = standing?.businessRole === "staff" && !profile.is_platform;
-  const global = !sellerOnly && (await requireFeature("stats"));
-  if (!global && !sellerOnly) return null;
+  const isPublisher = profile.role === "publisher";
+  const global = !isPublisher && (await requireFeature("stats"));
+  if (!global && !isPublisher) return null;
 
-  const db = createAdminClient();
+  const supabase = createAdminClient();
   // Storefront scope, from the sidebar switcher. Unattributed purchases (before the
   // site_id column existed) count with the canonical site.
   const { filter: scope } = await panelScope();
 
   // Products in scope.
-  let pageQuery = db.from("lp_landing_pages").select("id, title, product_type");
+  let pageQuery = supabase.from("lp_landing_pages").select("id, title");
   if (!global) pageQuery = pageQuery.eq("user_id", profile.id);
   const { data: pages } = await pageQuery;
   const products = pages ?? [];
   const titleById = new Map(products.map((p) => [p.id, p.title as string]));
-  const typeById = new Map(products.map((p) => [p.id, normalizeProductType(p.product_type)]));
   const ids = products.map((p) => p.id);
 
   if (!global && ids.length === 0) {
@@ -115,7 +84,7 @@ export async function getSalesOverview(): Promise<SalesOverview | null> {
       scope: "own",
       revenueTotal: 0, revenue30: 0,
       salesTotal: 0, salesRevoked: 0, sales30: 0,
-      productCount: 0, buyerCount: 0, openOrders: 0,
+      productCount: 0, buyerCount: 0,
       products: [], recent: [],
     };
   }
@@ -125,28 +94,17 @@ export async function getSalesOverview(): Promise<SalesOverview | null> {
   // 1000 sessions forever (see lib/paginate.ts).
   const { rows: purchases } = await fetchAllRows<{
     id: string;
-    // NULL once the buyer's account is deleted — the sale stays on the books
-    // without them (migration 20260829000000). Every read below has to survive
-    // that, or one deleted account takes a revenue figure down with it.
-    user_id: string | null;
+    user_id: string;
     landing_page_id: string;
     purchased_at: string;
     amount: number | null;
     payment_method: string | null;
     revoked_at: string | null;
-    fulfillment_status: string | null;
-    shipping_name: string | null;
-    shipping_phone: string | null;
-    shipping_address: string | null;
-    shipping_city: string | null;
-    shipping_province: string | null;
-    shipping_postal_code: string | null;
-    shipping_note: string | null;
   }>(
     (from, to) => {
-      let q = db
+      let q = supabase
         .from("lp_purchases")
-        .select("id, user_id, landing_page_id, purchased_at, amount, payment_method, revoked_at, fulfillment_status, shipping_name, shipping_phone, shipping_address, shipping_city, shipping_province, shipping_postal_code, shipping_note")
+        .select("id, user_id, landing_page_id, purchased_at, amount, payment_method, revoked_at")
         .order("purchased_at", { ascending: false })
         .order("id", { ascending: false })
         .range(from, to);
@@ -159,7 +117,7 @@ export async function getSalesOverview(): Promise<SalesOverview | null> {
 
   const cutoff30 = Date.now() - 30 * 24 * 60 * 60 * 1000;
 
-  let revenueTotal = 0, revenue30 = 0, salesRevoked = 0, sales30 = 0, openOrders = 0;
+  let revenueTotal = 0, revenue30 = 0, salesRevoked = 0, sales30 = 0;
   const byProduct = new Map<string, SalesProductRow>();
   const buyers = new Set<string>();
 
@@ -170,8 +128,7 @@ export async function getSalesOverview(): Promise<SalesOverview | null> {
     revenueTotal += amount;
     if (recent) { revenue30 += amount; sales30 += 1; }
     if (p.revoked_at) salesRevoked += 1;
-    if (isOpenOrder(normalizeFulfillment(p.fulfillment_status))) openOrders += 1;
-    if (p.user_id) buyers.add(p.user_id);
+    buyers.add(p.user_id);
 
     const row = byProduct.get(p.landing_page_id) ?? {
       id: p.landing_page_id,
@@ -193,10 +150,10 @@ export async function getSalesOverview(): Promise<SalesOverview | null> {
 
   // Buyer identities, for the recent list only.
   const head = purchases.slice(0, RECENT_LIMIT);
-  const buyerIds = [...new Set(head.map((p) => p.user_id).filter((id): id is string => !!id))];
+  const buyerIds = [...new Set(head.map((p) => p.user_id))];
   const profileById = new Map<string, { full_name: string | null; email: string | null }>();
   if (buyerIds.length) {
-    const { data: profs } = await db
+    const { data: profs } = await supabase
       .from("lp_profiles")
       .select("id, full_name, email")
       .in("id", buyerIds);
@@ -212,7 +169,6 @@ export async function getSalesOverview(): Promise<SalesOverview | null> {
     sales30,
     productCount: products.length,
     buyerCount: global ? buyers.size : 0,
-    openOrders,
     products: [...byProduct.values()].sort((a, b) => b.revenue - a.revenue || b.sold - a.sold),
     recent: head.map((p) => ({
       id: p.id,
@@ -221,11 +177,8 @@ export async function getSalesOverview(): Promise<SalesOverview | null> {
       method: p.payment_method,
       revoked: !!p.revoked_at,
       productTitle: titleById.get(p.landing_page_id) ?? "(produk dihapus)",
-      productType: typeById.get(p.landing_page_id) ?? "digital",
-      fulfillment: normalizeFulfillment(p.fulfillment_status),
-      shipping: normalizeShipping(p),
-      buyerName: p.user_id ? (profileById.get(p.user_id)?.full_name ?? null) : null,
-      buyerEmail: p.user_id ? (profileById.get(p.user_id)?.email ?? null) : null,
+      buyerName: profileById.get(p.user_id)?.full_name ?? null,
+      buyerEmail: profileById.get(p.user_id)?.email ?? null,
     })),
   };
 }

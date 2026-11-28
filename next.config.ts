@@ -1,36 +1,12 @@
 import type { NextConfig } from "next";
 
-function ownStorageHost() {
-  const site = process.env.NEXT_PUBLIC_SITE_URL;
-  if (!site) return [];
-  const u = new URL(site);
-  return [
-    {
-      protocol: u.protocol.replace(":", "") as "http" | "https",
-      hostname: u.hostname,
-      port: u.port,
-      pathname: "/storage/v1/object/public/**",
-    },
-  ];
-}
-
 const nextConfig: NextConfig = {
-  /**
-   * Jejak server yang berdiri sendiri, untuk image Docker.
-   *
-   * Tanpa ini, menjalankan Next di container berarti menyalin seluruh
-   * node_modules (740 MB waktu masih pakai npm). Dengan standalone, Next
-   * menelusuri modul yang BENAR-BENAR dipakai server dan menaruhnya di
-   * .next/standalone — sisanya tidak ikut. Konsekuensinya: `public/` dan
-   * `.next/static` TIDAK ikut tertelusur dan harus disalin sendiri di
-   * Dockerfile; kalau lupa, situsnya jalan tapi tanpa CSS dan tanpa gambar.
-   */
-  output: "standalone",
   images: {
     remotePatterns: [
-      // Stored files are served by this app (lib/backend/storage.ts) at
-      // NEXT_PUBLIC_SITE_URL/storage/v1/object/public/…
-      ...ownStorageHost(),
+      {
+        protocol: "https",
+        hostname: "**.supabase.co",
+      },
     ],
   },
   experimental: {

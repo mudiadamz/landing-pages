@@ -22,8 +22,7 @@ request
   │
   ├─ app/**/page.tsx ............... DATA: ambil semua data, lalu dispatch
   │     └─ lib/actions/*.ts ........ akses DB (Server Actions + cached reader)
-  │           └─ lib/db/* .......... server (RLS) / anon / client / admin (service_role)
-  │                 └─ lib/backend/* SQL ke Postgres (withRls, auth, storage)
+  │           └─ lib/supabase/* .... server (RLS) / client / admin (service-role)
   │
   └─ lib/templates/* ............... PRESENTASI: registry + komponen per tema
 ```
@@ -42,7 +41,7 @@ argumen**, tidak dibaca ulang di dalam lapisan lain.
 | `lib/templates/*` | merender props yang diterima | fetch sendiri; impor `templates/chrome.tsx` (siklus) |
 | `lib/actions/*.ts` | mutasi + cached reader | export fungsi sinkron atau type (I5) |
 | cached reader | menerima `siteId`/host sebagai argumen | membaca `headers()` / `cookies()` |
-| `lib/db/admin.ts` | di mana pun **dengan gate otorisasi eksplisit** | dipakai tanpa gate — RLS sudah tidak menjaga apa pun |
+| `supabase/admin.ts` | di mana pun **dengan gate otorisasi eksplisit** | dipakai tanpa gate — RLS sudah tidak menjaga apa pun |
 
 **Kenapa presentasi tidak fetch:** filter katalog per-domain dan cache key mudah
 salah secara halus. Kalau tema boleh fetch sendiri, tema keempat bisa
@@ -94,7 +93,7 @@ Client itu **bypass RLS**, jadi RLS tidak lagi menjadi jaring pengaman — gate-
 harus eksplisit: `requireAdmin()`, `requireFeature()`, atau cek kepemilikan lewat
 `auth.getUser()`. Dipakai di luar `app/api/**` itu wajar dan memang dilakukan
 (~20 modul di `lib/actions/`), yang tidak boleh adalah dipakai **tanpa** gate.
-Kalau RLS sudah cukup, pakai `lib/db/server.ts` — lebih aman secara default.
+Kalau RLS sudah cukup, pakai `supabase/server.ts` — lebih aman secara default.
 Pengecualian yang di-gate pemanggilnya: `lib/signup-guard.ts` (jalan sebelum auth,
 memang), `lib/epub-source.ts`, `lib/bundle.ts`.
 
@@ -111,10 +110,7 @@ harus ikut domain tempat pembeli belanja.
 `app/panel/layout.tsx` mendaftar route **pembeli**; sisanya canonical-only. Terbalik
 berarti layar admin berikutnya otomatis terbuka di semua domain.
 
-**I10 — Tabel app diawali `lp_`.** Awalnya karena satu database dipakai beberapa
-app; sekarang konvensi yang dijaga tes — `tests/db/rls-private.test.ts` dan
-snapshot `rls-surface` memilih tabel lewat prefix itu, jadi tabel baru tanpa
-`lp_` lolos dari pemeriksaan RLS.
+**I10 — Tabel app diawali `lp_`.** Satu Supabase dipakai beberapa app.
 
 **I11 — Palet hanya mengubah 4 token mood.** Latar, teks, dan border tetap — di
 situlah kontrasnya. Situs menyimpan **kunci preset**, bukan hex, karena preset sudah
@@ -143,7 +139,7 @@ tak dikenal jatuh ke default alih-alih merusak halaman.
 | Identitas domain di client component | resolve di server, kirim sebagai prop **wajib** | `brand` di `ChromeProps` |
 | Pengaturan global admin | `lp_site_settings` di-pin ke canonical site | `panel_palette` |
 | Reader baru | reader per-request, key-kan komponen dinamis | `EpubViewer key={url \|\| slug}` |
-| Integrasi eksternal | modul sendiri, opsional, mati diam-diam tanpa kredensial | `lib/meta-capi.ts` |
+| Integrasi eksternal | modul sendiri, opsional, degradasi ke instruksi | `lib/vercel-domains.ts` |
 | Input file di panel | `FileUploadCard` — selalu | `components/file-upload-card.tsx` |
 
 **Slot opsional itu pola inti.** Tema hanya menulis permukaan yang niche-nya
@@ -152,16 +148,9 @@ sendiri** — jadi tema yang identitas visualnya kuat harus mengisi setiap slot 
 bisa dinavigasi ke sana, atau pengunjung melompat dari bio card ke header
 storefront penuh.
 
-**Integrasi eksternal harus opsional.** Tanpa `META_CAPI_ACCESS_TOKEN`, CAPI diam
-dan checkout tetap jalan; tanpa `OPENROUTER_API_KEY`, MbahGPT bilang "belum
-aktif" alih-alih melempar error. Pola yang sama untuk apa pun yang butuh
-kredensial pihak ketiga: fiturnya mati, aplikasinya tidak.
-
-Pola ini pernah punya contoh ketiga — `lib/vercel-domains.ts`, yang mendaftarkan
-domain baru ke Vercel lewat API kalau tokennya ada, dan menampilkan instruksi
-manual kalau tidak. Modul itu **dihapus** waktu Vercel dipensiunkan (`df69c04`):
-Caddy menerbitkan sertifikat sendiri lewat on-demand TLS, jadi tidak ada lagi
-pihak ketiga yang perlu diberi tahu soal domain baru.
+**Integrasi eksternal harus opsional.** Tanpa `VERCEL_API_TOKEN`, panel jatuh ke
+instruksi tertulis dan tidak ada yang rusak. Pola yang sama untuk apa pun yang
+butuh kredensial pihak ketiga.
 
 ---
 
@@ -205,15 +194,11 @@ karena **alat ukurnya** yang bohong, bukan kodenya. Aturannya:
 - **Angka diambil dari DB**, bukan dari hitungan link di HTML (testimoni & related
   products juga menghasilkan link produk).
 
-**Test otomatis: dua suite.** `pnpm test` (`tests/*.test.ts`) menguji fungsi
-murni dan berkas — tanpa database, tanpa jaringan. `pnpm test:db`
-(`tests/db/`) jalan di atas satu container Postgres (`compose.dev.yml`),
-membangun database `lp_test_<pid>` dari `db/migrations` setiap kali (satu per run,
-jadi dua sesi boleh menjalankannya bersamaan), dan menguji RLS,
-grant, trigger, auth, storage, dan runner migration sungguhan — kode yang diuji
-tersambung sebagai role `app`, hak yang sama dengan produksi. Tidak ada suite
-e2e browser atau gateway pembayaran, dan tidak perlu diusulkan: itu lambat,
-rapuh, dan sudah ditutupi verifikasi manual di atas.
+**Test otomatis: unit saja.** `tests/*.test.ts` (vitest) hanya menguji fungsi
+murni dan berkas — tanpa database, tanpa jaringan, tanpa browser. Tidak ada
+integration/e2e suite di repo ini, dan tidak perlu diusulkan: menjalankannya
+berarti menyalakan Supabase lokal, membuat sesi, dan memanggil gateway
+pembayaran — lambat, rapuh, dan sudah ditutupi verifikasi manual di atas.
 
 Yang layak ditulis test-nya adalah aturan yang **gagalnya senyap**: `expandQuery`
 (query pencarian yang salah tetap menghasilkan jawaban yang terdengar benar),
@@ -223,10 +208,9 @@ membaca layarnya).
 
 **Dan tidak lewat browser.** Jangan menjalankan Chrome untuk memverifikasi
 pekerjaan di repo ini — lambat, sering putus di tengah, dan hampir semua yang
-ingin dibuktikan bisa dibaca dari sisi server. Yang dipakai: `pnpm exec tsc --noEmit`,
-`pnpm exec eslint`, `pnpm exec vitest run tests/`, `pnpm build` (cek **exit code**), lalu
-`curl` ke endpoint-nya dan `psql` ke database lokal (`docker compose -f
-compose.dev.yml exec db psql -U postgres -d lp`) untuk membuktikan efeknya.
+ingin dibuktikan bisa dibaca dari sisi server. Yang dipakai: `npx tsc --noEmit`,
+`npx eslint`, `npx vitest run tests/`, `npm run build` (cek **exit code**), lalu
+`curl` ke endpoint-nya dan `psql` ke database lokal untuk membuktikan efeknya.
 Rute yang butuh sesi bisa di-`curl` dengan cookie yang dibuat sendiri — resepnya
 ada di skill `run-local`. Kalau sesuatu benar-benar hanya bisa dipastikan dengan
 melihat layar, **katakan belum diverifikasi**; jangan mengklaimnya.
@@ -237,12 +221,7 @@ melihat layar, **katakan belum diverifikasi**; jangan mengklaimnya.
 
 - Bahasa UI **Indonesia** (`<html lang="id">`, locale `id_ID`).
 - Caching: `unstable_cache` + invalidasi per tag (lihat I2, I3).
-- Commit atas nama Adam — identitasnya dari config git repo (CLAUDE.md →
-  "Author commit"), tidak ditulis di file — dan **tanpa trailer
-  `Co-Authored-By: Claude…`**. Alasan lamanya (deploy Vercel gagal kalau
-  author-nya lain) sudah gugur bersama Vercel; yang tersisa alasan kepemilikan.
-- Commit + push lewat `scripts/ship.sh "pesan" <path>...`, tanpa diminta lagi
-  tiap selesai (CLAUDE.md → "Selesai mengubah kode"). Aturan lama "push hanya
-  kalau diminta" sudah diganti rutin itu.
+- Commit pakai email `mudi.adamz@gmail.com` — kalau tidak, deploy Vercel gagal.
+- **Jangan `git push`**: diblokir di settings; Adam yang push.
 - Env var: sumber tunggalnya [`.env.example`](../.env.example). Jangan menyalin
   daftarnya ke dokumen lain — salinan itu pasti akan menyimpang.

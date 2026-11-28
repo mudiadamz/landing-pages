@@ -94,7 +94,7 @@ export function NewPageForm({ categories }: { categories: LandingPageCategory[] 
           <label htmlFor="slug" className="block text-sm font-medium text-foreground">
             {t("product.slugLabel")}
           </label>
-          <span className="rounded-full bg-[var(--primary)]/10 px-2 py-0.5 text-[0.6875rem] font-medium text-[var(--primary)]">
+          <span className="rounded-full bg-[var(--primary)]/10 px-2 py-0.5 text-[11px] font-medium text-[var(--primary)]">
             {t("product.slugAuto")}
           </span>
         </div>
@@ -108,7 +108,7 @@ export function NewPageForm({ categories }: { categories: LandingPageCategory[] 
             setSlugEdited(true);
             setSlug(e.target.value.toLowerCase());
           }}
-          className="w-full px-4 py-2.5 border border-[var(--border)] rounded-lg bg-background text-foreground font-mono text-sm focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent"
+          className="w-full px-4 py-2.5 border border-[var(--border)] rounded-lg bg-background text-foreground font-mono text-base sm:text-sm focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent"
         />
         <p className="mt-1 text-xs text-[var(--muted)]">
           {t("product.slugHint")}{" "}

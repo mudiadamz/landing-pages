@@ -1,51 +1,42 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { signOut } from "@/lib/actions/auth";
+import { ThemeSwitch } from "@/components/theme-switch";
+import { AssetLibraryModal } from "@/components/asset-library-modal";
 import { SiteLogo } from "@/components/site-logo";
-import { BrandMark } from "@/components/brand-mark";
-import { MenuSearch, type MenuSearchItem } from "@/components/menu-search";
-import { usePanelChrome } from "@/components/panel-chrome";
+import { PanelSiteSwitcher } from "@/components/panel-site-switcher";
+import type { PanelSiteOption } from "@/lib/panel-site";
 import type { SiteBrand } from "@/lib/site-brand";
 import type { FeatureKey } from "@/lib/features";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { useT } from "@/lib/i18n/client";
-import type { MessageKey } from "@/lib/i18n";
-import { managesBusiness, type BusinessRole } from "@/lib/profile-utils";
-import { groupsCookie, isGroupOpen, pinsCookie, type GroupOverrides } from "@/lib/panel-chrome";
+import type { Locale, MessageKey } from "@/lib/i18n";
 
+type Role = "admin" | "customer" | "publisher";
 type Props = {
-  isPlatform?: boolean;
-  /** Peran di business pemilik situs yang sedang dibuka, atau null (Fase 5). */
-  businessRole?: BusinessRole | null;
+  role?: Role;
   canSell?: boolean;
-  /** Eligible to open a Business (not platform, not already a member) → apply link. */
-  canApplyBusiness?: boolean;
-  /** Runs a Business (owner/admin) → sees the money/KYC page. */
-  isBusinessManager?: boolean;
+  displayName?: string;
+  /** Their picture, or empty — the initial letter is the fallback. */
+  avatarUrl?: string;
   pendingActions?: number;
   features?: FeatureKey[];
+  /** Empty for non-admins: the scope only drives admin screens. */
+  sites?: PanelSiteOption[];
+  editingSiteId?: string;
   /**
    * The storefront this panel is being SERVED on — not the one the switcher below
    * is editing. A buyer opens "Pembelian saya" on the domain they bought from
    * (sessions don't cross domains), so the shell has to wear that domain's name.
-   * It said Storefront everywhere, which on a niche storefront is a stranger's brand.
+   * It said ADM.UIUX everywhere, which on a niche storefront is a stranger's brand.
    */
   brand: SiteBrand;
-  /** Pinned menu hrefs and the person's own open/closed groups, from cookies read server-side. */
-  pins?: string[];
-  groupOverrides?: GroupOverrides;
+  /** Panel language, resolved per request; shared with the storefront. */
+  locale: Locale;
 };
-
-/* Outside the components: writing document.cookie mutates something React does
-   not own, which the compiler's immutability rule rejects in component scope
-   (same as components/panel-chrome.tsx). */
-function rememberPins(pins: string[]) {
-  document.cookie = pinsCookie(pins);
-}
-function rememberGroups(overrides: GroupOverrides) {
-  document.cookie = groupsCookie(overrides);
-}
 
 type NavItem = {
   href: string;
@@ -57,21 +48,6 @@ type NavItem = {
   sellerOnly?: boolean;
   publisherToo?: boolean;
   adminOnly?: boolean;
-  /** Platform operator only (cross-business), docs/plans/multi-business-saas.md. */
-  platformOnly?: boolean;
-  /** Shown only to users eligible to open a Business (Fase 4 signup). */
-  applyOnly?: boolean;
-  /** Shown only to a Business owner/admin (Fase 3 money page). */
-  businessManagerOnly?: boolean;
-  /**
-   * The business itself — role `business`, not its staff.
-   *
-   * Distinct from `adminOnly` (Platform) and from `sellerOnly` (anyone who
-   * works in a business, staff included). These are the screens that configure
-   * a storefront the business owns: its domains, its look, its scripts. Staff
-   * sell inside it; they do not decide what it is.
-   */
-  businessOnly?: boolean;
   /** Match the path exactly — for /panel, which is a prefix of every other route. */
   exact?: boolean;
   /** Opens a popup instead of navigating. */
@@ -92,25 +68,11 @@ type NavItem = {
  */
 const navGroups: { labelKey: MessageKey; items: NavItem[] }[] = [
   {
-    // Cross-business operator tier — only the Platform sees this.
-    labelKey: "panel.navGroupPlatform",
-    items: [
-      { href: "/panel/platform", labelKey: "panel.navPlatform", icon: GlobeIcon, platformOnly: true },
-    ],
-  },
-  {
     labelKey: "panel.navGroupMain",
     items: [
       { href: "/panel", labelKey: "panel.navDashboard", icon: HomeIcon, everyone: true, exact: true },
-      // "Pembelian saya" and "Favorit" USED to sit here, for everyone. They are
-      // customer screens: what this person bought, what they liked. In a rail
-      // built for running a shop they read as someone else's menu, and a
-      // business owner looking for their own receipts is not doing admin work —
-      // they are being a customer, which is now a shell they can switch to
-      // (components/panel-view-switch.tsx). Removed rather than moved: they
-      // already exist in the account shell.
-      { href: "/panel/apply-business", labelKey: "panel.navApplyBusiness", icon: BadgeIcon, applyOnly: true },
-      { href: "/panel/business", labelKey: "panel.navMyBusiness", icon: BadgeIcon, businessManagerOnly: true },
+      { href: "/panel/purchases", labelKey: "panel.navPurchases", icon: ReceiptIcon, everyone: true },
+      { href: "/panel/favorites", labelKey: "panel.navFavorites", icon: HeartIcon, everyone: true },
     ],
   },
   {
@@ -118,10 +80,7 @@ const navGroups: { labelKey: MessageKey; items: NavItem[] }[] = [
     labelKey: "panel.navGroupSelling",
     items: [
       { href: "/panel/products", labelKey: "panel.navProducts", icon: LayoutIcon, sellerOnly: true },
-      // A real page (/panel/assets), not a modal: it was the only nav entry that
-      // opened a dialog, and it overlapped the Storage file manager. Sellers get
-      // the asset library here; Storage stays the Company-only file admin.
-      { href: "/panel/assets", labelKey: "panel.navAssets", icon: ImageIcon, sellerOnly: true },
+      { href: "#assets", labelKey: "panel.navAssets", icon: ImageIcon, sellerOnly: true, action: "assets" },
       { href: "/panel/sales", labelKey: "panel.navSales", icon: ChartIcon, feature: "stats", publisherToo: true },
     ],
   },
@@ -132,8 +91,8 @@ const navGroups: { labelKey: MessageKey; items: NavItem[] }[] = [
       // Beside Users on purpose: a plan is a property of a user, and the two
       // screens are opened in the same breath — "who is on what, and what does
       // what cost".
-      { href: "/panel/plans", labelKey: "panel.navPlans", icon: BadgeIcon, businessOnly: true },
-      { href: "/panel/roles", labelKey: "panel.navRoles", icon: ShieldIcon, businessOnly: true },
+      { href: "/panel/plans", labelKey: "panel.navPlans", icon: BadgeIcon, adminOnly: true },
+      { href: "/panel/roles", labelKey: "panel.navRoles", icon: ShieldIcon, adminOnly: true },
     ],
   },
   {
@@ -144,26 +103,13 @@ const navGroups: { labelKey: MessageKey; items: NavItem[] }[] = [
     ],
   },
   {
-    // Split out of the old 9-item "Situs" group: the storefront's identity and
-    // structure — where it lives and what it is called.
-    labelKey: "panel.navGroupBranding",
+    labelKey: "panel.navGroupSite",
     items: [
       { href: "/panel/sites", labelKey: "panel.navDomains", icon: GlobeIcon, adminOnly: true },
-      // Business-facing twin of the Platform screen above: a business owner
-      // brings their own domain here, and never sees anyone else's.
-      { href: "/panel/domains", labelKey: "domains.heading", icon: GlobeIcon, businessOnly: true },
       // Directly after Domain: same object, opposite half. Domain is the plumbing
-      // (hostname, DNS, on/off), this is the content (name, logo, template, niche).
-      { href: "/panel/branding", labelKey: "panel.navBranding", icon: BadgeIcon, sellerOnly: true },
+      // (hostname, Vercel, on/off), this is the content (name, logo, template, niche).
+      { href: "/panel/branding", labelKey: "panel.navBranding", icon: BadgeIcon, adminOnly: true },
       { href: "/panel/categories", labelKey: "panel.navCategories", icon: TagIcon, feature: "categories" },
-      { href: "/panel/links", labelKey: "panel.navLinks", icon: ChainIcon, businessOnly: true },
-    ],
-  },
-  {
-    // The other half of the old "Situs" group: the pages and copy the storefront
-    // shows.
-    labelKey: "panel.navGroupContent",
-    items: [
       { href: "/panel/hero", labelKey: "panel.navHero", icon: HeroIcon, feature: "hero" },
       { href: "/panel/content", labelKey: "panel.navContent", icon: DocIcon, feature: "content" },
       // Beside Konten situs: same job, different surface — that one is homepage
@@ -172,24 +118,20 @@ const navGroups: { labelKey: MessageKey; items: NavItem[] }[] = [
       { href: "/panel/hiring", labelKey: "panel.navHiring", icon: BadgeIcon, feature: "hiring" },
       // Other places the owner exists, not other storefronts this app serves —
       // those are "Domain" above.
-      { href: "/panel/pages", labelKey: "panel.navPages", icon: PageIcon, businessOnly: true },
+      { href: "/panel/pages", labelKey: "panel.navPages", icon: PageIcon, adminOnly: true },
+      { href: "/panel/links", labelKey: "panel.navLinks", icon: ChainIcon, adminOnly: true },
     ],
   },
   {
     // Measurement and plumbing — rarely opened, so it sits last.
     labelKey: "panel.navGroupSystem",
     items: [
-      // Platform only, and NOT a site setting despite sitting next to them:
-      // this is the PANEL's palette/skin, stored once on the canonical site and
-      // shared by every business (lib/site-resolve.ts, canonicalSiteId). One
-      // business restyling every other business's admin is not a thing to allow.
-      // A storefront's own look lives in /panel/branding.
       { href: "/panel/appearance", labelKey: "panel.navAppearance", icon: PaletteIcon, adminOnly: true },
-      { href: "/panel/analytics", labelKey: "panel.navAnalytics", icon: PulseIcon, businessOnly: true },
-      { href: "/panel/tracking", labelKey: "panel.navTracking", icon: TargetIcon, businessOnly: true },
+      { href: "/panel/analytics", labelKey: "panel.navAnalytics", icon: PulseIcon, adminOnly: true },
+      { href: "/panel/tracking", labelKey: "panel.navTracking", icon: TargetIcon, adminOnly: true },
       { href: "/panel/custom-js", labelKey: "panel.navCustomJs", icon: CodeIcon, feature: "custom-js" },
-      { href: "/panel/popup", labelKey: "panel.navPopup", icon: PopupIcon, businessOnly: true },
-      { href: "/panel/storage", labelKey: "panel.navStorage", icon: DatabaseIcon, platformOnly: true },
+      { href: "/panel/popup", labelKey: "panel.navPopup", icon: PopupIcon, adminOnly: true },
+      { href: "/panel/storage", labelKey: "panel.navStorage", icon: DatabaseIcon, adminOnly: true },
     ],
   },
 ];
@@ -229,6 +171,13 @@ function PaletteIcon({ className }: { className?: string }) {
   return (
     <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828L11 19.5M7 17h.01" />
+    </svg>
+  );
+}
+function HeartIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
     </svg>
   );
 }
@@ -350,11 +299,17 @@ function UsersIcon({ className }: { className?: string }) {
     </svg>
   );
 }
-/* A pushpin, outlined when free and filled when it holds the row on top. */
-function PinIcon({ className, filled }: { className?: string; filled?: boolean }) {
+function ReceiptIcon({ className }: { className?: string }) {
   return (
-    <svg className={className} fill={filled ? "currentColor" : "none"} stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v7" />
+    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" />
+    </svg>
+  );
+}
+function LogoutIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
     </svg>
   );
 }
@@ -367,300 +322,206 @@ function ImageIcon({ className }: { className?: string }) {
 }
 
 function NavContent({
-  isPlatform = false,
-  businessRole = null,
+  role,
   features = [],
   canSell,
-  canApplyBusiness = false,
-  isBusinessManager = false,
   pendingActions = 0,
-  collapsed = false,
   onItemClick,
   onOpenAssets,
-  initialPins = [],
-  initialGroupOverrides = {},
 }: {
-  isPlatform?: boolean;
-  businessRole?: BusinessRole | null;
+  role?: Role;
   features?: FeatureKey[];
   canSell?: boolean;
-  canApplyBusiness?: boolean;
-  isBusinessManager?: boolean;
   pendingActions?: number;
-  /** Desktop rail. Every rule below is `md:`-scoped — the mobile drawer is always full. */
-  collapsed?: boolean;
   onItemClick?: () => void;
   onOpenAssets?: () => void;
-  initialPins?: string[];
-  initialGroupOverrides?: GroupOverrides;
 }) {
   const t = useT();
   const pathname = usePathname();
 
-  // Every group starts folded and the menus that matter are pinned above them
-  // (lib/panel-chrome.ts). A group the person never touched stays folded unless
-  // it holds the page on screen; one they opened or closed stays that way. Only
-  // the expanded sidebar folds — the icon rail has no headings to fold under.
-  const [groupOverrides, setGroupOverrides] = useState<GroupOverrides>(initialGroupOverrides);
-  const [pins, setPins] = useState<string[]>(initialPins);
-
-  const toggleGroup = (key: string, open: boolean) => {
-    const next = { ...groupOverrides, [key]: !open };
-    setGroupOverrides(next);
-    rememberGroups(next);
-  };
-
-  const togglePin = (href: string) => {
-    const next = pins.includes(href) ? pins.filter((p) => p !== href) : [...pins, href];
-    setPins(next);
-    rememberPins(next);
-  };
-
-  // Exact for /panel — as a prefix it would light up on every page. Elsewhere
-  // the trailing slash keeps /panel/product off /panel/products.
-  const isActive = (item: NavItem) =>
-    !item.action &&
-    !item.external &&
-    (item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`));
-
   const isVisible = (item: NavItem) => {
-    if (item.platformOnly) return !!isPlatform;
-    if (item.applyOnly) return !!canApplyBusiness;
-    if (item.businessManagerOnly) return !!isBusinessManager;
     if (item.everyone) return true;
-    // adminOnly = "platform only" since Fase 5: these are the undelegatable
-    // actions (create/delete a site, ban, delete an account), and the old
-    // "Company" that guarded them IS the Platform now.
-    if (item.adminOnly) return !!isPlatform;
-    // Platform too: it operates every storefront, and locking the operator out
-    // of the screens it provisioned is a good way to lose access to a new site.
-    if (item.businessOnly) return !!isPlatform || managesBusiness(businessRole);
+    if (item.adminOnly) return role === "admin";
     if (item.sellerOnly) return !!canSell;
-    if (item.feature)
-      return features.includes(item.feature) || (!!item.publisherToo && managesBusiness(businessRole));
+    if (item.feature) return features.includes(item.feature) || (!!item.publisherToo && role === "publisher");
     return true;
-  };
-
-  // Flat list of the menus this user can actually reach, for Cmd/Ctrl-K search.
-  // Skips action entries (Assets opens a modal, has no route).
-  const searchItems: MenuSearchItem[] = navGroups.flatMap((group) =>
-    group.items
-      .filter((item) => isVisible(item) && !item.action && !item.external)
-      .map((item) => ({ label: t(item.labelKey), href: item.href, group: t(group.labelKey) })),
-  );
-
-  // In pin order. A pin only renders when it is still a menu this person can
-  // reach — a cookie naming a screen they lost access to just stays quiet.
-  const allItems = navGroups.flatMap((g) => g.items);
-  const pinnedItems = pins
-    .map((href) => allItems.find((item) => item.href === href))
-    .filter((item): item is NavItem => !!item && isVisible(item));
-
-  const renderItem = (item: NavItem, where: "pinned" | "group") => {
-    const active = isActive(item);
-    const pinned = pins.includes(item.href);
-    const Icon = item.icon;
-    // One size on every screen (Adam, 2026-10-08: the phone drawer used to get
-    // taller rows and bigger text). Right padding leaves room for the pin
-    // button, which sits over the row rather than inside the link.
-    const linkClass = `flex flex-1 items-center gap-3 rounded-lg py-2.5 pl-3 text-sm transition-colors ${
-      collapsed ? "pr-10 md:justify-center md:px-0" : "pr-10"
-    } ${
-      active
-        ? "bg-[var(--accent-subtle)] font-medium text-[var(--primary)]"
-        : "text-[var(--muted)] hover:bg-[var(--background)] hover:text-foreground"
-    }`;
-    const badgeCount = item.href === "/panel/users" ? pendingActions : 0;
-    const label = t(item.labelKey);
-    const content = (
-      <>
-        <span className="relative flex shrink-0 items-center">
-          <Icon className="h-5 w-5 shrink-0" />
-          {/* In the rail the count has nowhere to sit, so it becomes a
-              dot on the icon — still "something needs you", which is
-              the whole job of the badge at a glance. */}
-          {badgeCount > 0 && collapsed && (
-            <span
-              className="absolute -right-1 -top-1 hidden h-2 w-2 rounded-full bg-amber-500 ring-2 ring-[var(--card)] md:block"
-              aria-hidden
-            />
-          )}
-        </span>
-        <span className={`truncate ${collapsed ? "md:hidden" : ""}`}>{label}</span>
-        {badgeCount > 0 && (
-          <span
-            className={`ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-xs font-semibold text-white ${
-              collapsed ? "md:hidden" : ""
-            }`}
-            title={t("panel.pendingActions", { count: badgeCount })}
-          >
-            {badgeCount}
-          </span>
-        )}
-      </>
-    );
-    // The label survives as a tooltip, which is the only thing left
-    // naming the row once the text is hidden.
-    const rowTitle = collapsed ? label : undefined;
-
-    const link =
-      item.action === "assets" ? (
-        <button
-          type="button"
-          onClick={() => {
-            onOpenAssets?.();
-            onItemClick?.();
-          }}
-          title={rowTitle}
-          className={linkClass}
-        >
-          {content}
-        </button>
-      ) : item.external ? (
-        <a href={item.href} target="_blank" rel="noopener noreferrer" onClick={onItemClick} title={rowTitle} className={linkClass}>
-          {content}
-        </a>
-      ) : (
-        <Link
-          href={item.href}
-          onClick={onItemClick}
-          aria-current={active ? "page" : undefined}
-          title={rowTitle}
-          className={linkClass}
-        >
-          {content}
-        </Link>
-      );
-
-    // A sibling of the link, not inside it: a button nested in an <a> is
-    // invalid and the click would navigate too. Always visible on touch (no
-    // hover to reveal it); on desktop it appears on hover/focus, and stays lit
-    // on rows that are pinned. Gone in the icon rail — there is no room.
-    const pinLabel = pinned ? t("panel.unpinMenu", { menu: label }) : t("panel.pinMenu", { menu: label });
-    return (
-      <div key={`${where}:${item.href}`} className="group/row relative flex items-center">
-        {link}
-        <button
-          type="button"
-          onClick={() => togglePin(item.href)}
-          aria-pressed={pinned}
-          aria-label={pinLabel}
-          title={pinLabel}
-          className={`absolute right-1 rounded-md p-1.5 transition-opacity hover:bg-[var(--background)] focus-visible:opacity-100 ${
-            pinned
-              ? "text-[var(--primary)]"
-              : "text-[var(--muted)] opacity-60 md:opacity-0 md:group-hover/row:opacity-100"
-          } ${collapsed ? "md:hidden" : ""}`}
-        >
-          <PinIcon className="h-4 w-4" filled={pinned} />
-        </button>
-      </div>
-    );
   };
 
   return (
     <>
-      <nav aria-label={t("panel.menu")} className="flex flex-col gap-3 py-3">
-        {/* Menu search — hidden in the icon rail, where there is no room for it. */}
-        <div className={collapsed ? "md:hidden" : ""}>
-          <MenuSearch
-            items={searchItems}
-            label={t("panel.searchMenu")}
-            placeholder={t("panel.searchMenuPlaceholder")}
-          />
-        </div>
-        {/* Pinned shortcuts, above everything — the person's own short menu. */}
-        {pinnedItems.length > 0 && (
-          <div>
-            <p
-              className={`mb-1 px-3 text-[0.6875rem] font-semibold uppercase tracking-wider text-[var(--muted)]/70 ${
-                collapsed ? "md:hidden" : ""
-              }`}
-            >
-              {t("panel.navGroupPinned")}
-            </p>
-            <div className="flex flex-col gap-0.5">{pinnedItems.map((item) => renderItem(item, "pinned"))}</div>
-          </div>
-        )}
-
+      <nav aria-label={t("panel.menu")} className="flex flex-col gap-5 py-3">
         {navGroups.map((group) => {
           const visibleItems = group.items.filter(isVisible);
           if (visibleItems.length === 0) return null;
 
-          const open = collapsed || isGroupOpen(group.labelKey, groupOverrides, visibleItems.some(isActive));
           return (
             <div key={group.labelKey}>
-              {/* A group heading in a 64px rail is a truncated word, so it goes.
-                  In the expanded sidebar it doubles as a fold toggle. The gap
-                  between groups still carries the grouping in the rail. */}
-              <button
-                type="button"
-                onClick={() => toggleGroup(group.labelKey, open)}
-                aria-expanded={open}
-                className={`mb-1 flex w-full items-center justify-between gap-2 px-3 py-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-[var(--muted)]/70 transition-colors hover:text-[var(--muted)] ${
-                  collapsed ? "md:hidden" : ""
-                }`}
-              >
-                <span className="truncate">{t(group.labelKey)}</span>
-                <svg
-                  className={`h-3 w-3 shrink-0 transition-transform ${open ? "" : "-rotate-90"}`}
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  aria-hidden
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
-              <div className={`flex flex-col gap-0.5 ${open ? "" : "hidden"}`}>
-                {visibleItems.map((item) => renderItem(item, "group"))}
+              <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]/70">
+                {t(group.labelKey)}
+              </p>
+              <div className="flex flex-col gap-0.5">
+                {visibleItems.map((item) => {
+                  // Exact for /panel — as a prefix it would light up on every page.
+                  // Elsewhere the trailing slash keeps /panel/product off /panel/products.
+                  const active =
+                    !item.action &&
+                    !item.external &&
+                    (item.exact
+                      ? pathname === item.href
+                      : pathname === item.href || pathname.startsWith(`${item.href}/`));
+                  const Icon = item.icon;
+                  // Roomier rows on touch, where the drawer has space to spare and
+                  // a thumb is a blunter instrument than a cursor.
+                  const linkClass = `flex items-center gap-3 rounded-lg px-3 py-3 text-[15px] transition-colors md:py-2.5 md:text-sm ${
+                    active
+                      ? "bg-[var(--accent-subtle)] font-medium text-[var(--primary)]"
+                      : "text-[var(--muted)] hover:bg-[var(--background)] hover:text-foreground"
+                  }`;
+                  const badgeCount = item.href === "/panel/users" ? pendingActions : 0;
+                  const content = (
+                    <>
+                      <Icon className="h-5 w-5 shrink-0" />
+                      <span className="truncate">{t(item.labelKey)}</span>
+                      {badgeCount > 0 && (
+                        <span
+                          className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-xs font-semibold text-white"
+                          title={t("panel.pendingActions", { count: badgeCount })}
+                        >
+                          {badgeCount}
+                        </span>
+                      )}
+                    </>
+                  );
+
+                  if (item.action === "assets") {
+                    return (
+                      <button
+                        key={item.href}
+                        type="button"
+                        onClick={() => {
+                          onOpenAssets?.();
+                          onItemClick?.();
+                        }}
+                        className={linkClass}
+                      >
+                        {content}
+                      </button>
+                    );
+                  }
+
+                  return item.external ? (
+                    <a
+                      key={item.href}
+                      href={item.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={onItemClick}
+                      className={linkClass}
+                    >
+                      {content}
+                    </a>
+                  ) : (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={onItemClick}
+                      aria-current={active ? "page" : undefined}
+                      className={linkClass}
+                    >
+                      {content}
+                    </Link>
+                  );
+                })}
               </div>
             </div>
           );
         })}
       </nav>
 
-      {/* Only "view site" here now. Signing out moved to the account menu in the
-          topbar, with the identity it belongs next to — a destructive-ish action
-          sitting under the nav was easy to hit while reaching for the last row. */}
-      <div className="mt-auto border-t border-[var(--border)] pt-3">
+      <div className="mt-auto flex items-center gap-2 border-t border-[var(--border)] pt-3">
         <Link
           href="/"
           onClick={onItemClick}
-          title={collapsed ? t("panel.viewSite") : undefined}
-          className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-[var(--muted)] transition-colors hover:bg-[var(--background)] hover:text-foreground ${
-            collapsed ? "md:justify-center md:px-0" : ""
-          }`}
+          className="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-3 text-[15px] text-[var(--muted)] transition-colors hover:bg-[var(--background)] hover:text-foreground md:py-2.5 md:text-sm"
         >
           <HomeIcon className="h-5 w-5 shrink-0" />
-          <span className={collapsed ? "md:hidden" : ""}>{t("panel.viewSite")}</span>
+          <span>{t("panel.viewSite")}</span>
         </Link>
+        <form action={signOut} className="flex-1">
+          <button
+            type="submit"
+            className="flex w-full items-center justify-center gap-2 rounded-lg px-3 py-3 text-[15px] text-[var(--muted)] transition-colors hover:bg-[var(--background)] hover:text-foreground md:py-2.5 md:text-sm"
+          >
+            <LogoutIcon className="h-5 w-5 shrink-0" />
+            <span>Keluar</span>
+          </button>
+        </form>
       </div>
     </>
   );
 }
 
 export function PanelSidebar({
-  isPlatform,
-  businessRole,
+  role,
   canSell,
-  canApplyBusiness,
-  isBusinessManager,
+  displayName,
+  avatarUrl = "",
   pendingActions,
   features,
+  sites = [],
+  editingSiteId = "",
   brand,
-  pins,
-  groupOverrides,
+  locale,
 }: Props) {
   const t = useT();
-  const { collapsed, mobileOpen, closeMobile, openAssets } = usePanelChrome();
-  const close = closeMobile;
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [assetsOpen, setAssetsOpen] = useState(false);
+  const close = () => setMobileOpen(false);
+
+  // Escape closes the drawer, and the page behind it stops scrolling while it is
+  // open — without that, dragging the drawer scrolls the content underneath and
+  // you return to a page that has moved.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [mobileOpen]);
 
   return (
     <>
-      {/* No bar of its own any more. It used to render a `sticky top-0` header
-          here for phones, which put a second bar on the page next to the one the
-          content pane now owns — see components/panel-topbar.tsx. */}
+      {/* Mobile: top bar with menu button */}
+      <div className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-[var(--border)] bg-[var(--card)] px-3 md:hidden">
+        <button
+          type="button"
+          aria-label={mobileOpen ? t("panel.closeMenu") : t("panel.openMenu")}
+          aria-expanded={mobileOpen}
+          onClick={() => setMobileOpen(!mobileOpen)}
+          className="relative rounded-lg p-2.5 text-[var(--muted)] hover:bg-[var(--background)] hover:text-foreground"
+        >
+          <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            {mobileOpen ? (
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            ) : (
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+            )}
+          </svg>
+          {!mobileOpen && !!pendingActions && pendingActions > 0 && (
+            <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-[var(--card)]" aria-hidden />
+          )}
+        </button>
+        <Link href="/panel" className="flex items-center text-base font-semibold text-foreground">
+          <SiteLogo brand={brand} imgClassName="h-7 w-auto max-w-[150px]" markClassName="h-6 w-6" />
+        </Link>
+        <ThemeSwitch />
+      </div>
 
       {/* Mobile overlay */}
       {mobileOpen && (
@@ -673,41 +534,15 @@ export function PanelSidebar({
 
       {/* Sidebar: desktop fixed, mobile as drawer.
           Wider on mobile — a 224px drawer left long labels truncating against a
-          strip of dimmed page nobody was going to read.
-
-          On desktop it collapses to a 64px rail. Collapsed is a WIDTH, not a
-          hidden sidebar: the icons stay reachable, so a wide screen can give the
-          content 200 more pixels without giving up one-click navigation. */}
+          strip of dimmed page nobody was going to read. */}
       <aside
-        className={`fixed left-0 top-0 z-40 flex h-full w-[86vw] max-w-sm flex-col border-r border-[var(--border)] bg-[var(--card)] transition-transform duration-200 ease-out md:translate-x-0 md:transition-[width] ${
-          collapsed ? "md:w-16" : "md:w-64"
-        } ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}
+        className={`fixed left-0 top-0 z-40 flex h-full w-[86vw] max-w-sm flex-col border-r border-[var(--border)] bg-[var(--card)] transition-transform duration-200 ease-out md:w-64 md:translate-x-0 ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
       >
-        <div
-          className={`flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] px-4 md:border-0 ${
-            collapsed ? "md:justify-center md:px-0" : ""
-          }`}
-        >
-          <Link
-            href="/panel"
-            className="flex items-center text-base font-semibold text-foreground"
-            onClick={close}
-            title={collapsed ? brand.name : undefined}
-          >
-            {/* A wordmark squeezed into a 64px rail is an unreadable smear, so the
-                rail wears the square mark instead — the same split the favicon and
-                the header logo already make (see lib/site-brand.ts). */}
-            <span className={collapsed ? "md:hidden" : ""}>
-              <SiteLogo brand={brand} imgClassName="h-7 w-auto max-w-[150px]" markClassName="h-6 w-6" />
-            </span>
-            <span className={collapsed ? "hidden md:block" : "hidden"}>
-              {brand.iconUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={brand.iconUrl} alt="" className="h-7 w-7 rounded-md object-cover" />
-              ) : (
-                <BrandMark className="h-7 w-7" />
-              )}
-            </span>
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] px-4 md:border-0">
+          <Link href="/panel" className="flex items-center text-base font-semibold text-foreground" onClick={close}>
+            <SiteLogo brand={brand} imgClassName="h-7 w-auto max-w-[150px]" markClassName="h-6 w-6" />
           </Link>
           <button
             type="button"
@@ -721,39 +556,73 @@ export function PanelSidebar({
           </button>
         </div>
 
-        {/* Tidak ada switcher situs di sini lagi. Ia pindah ke halamannya sebagai
-            <PanelSiteFilter /> — sebuah select berisi hostname tidak punya versi
-            64px yang jujur, jadi di rail kontrolnya hilang persis saat layarnya
-            paling lebar; dan filter ada gunanya di sebelah data yang difilter. */}
+        {/* Identity and the two preference controls on ONE row.
+            They were three stacked blocks — a bordered profile card, a language
+            row, a theme toggle in the header — which on a short screen pushed
+            the nav itself below the fold. None of them is the reason anyone
+            opens this sidebar, so none of them gets its own line.
 
-        <div
-          className={`thin-scrollbar flex flex-1 flex-col overflow-y-auto px-3 pb-[env(safe-area-inset-bottom)] ${
-            collapsed ? "md:px-2" : ""
-          }`}
-        >
+            The avatar and name stay a single large tap target to /panel/profile;
+            the role moved under the name where the redundant "Lihat profil"
+            used to sit. */}
+        <div className="mx-3 mt-3 flex shrink-0 items-center gap-2">
+          {/* The row renders even without a display name: the theme and
+              language controls live here now, and a profile that has not been
+              filled in must not take them off the screen. */}
+          {displayName ? (
+            <Link
+              href="/panel/profile"
+              onClick={close}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 transition-colors hover:opacity-80"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--accent-subtle)] text-xs font-semibold uppercase text-[var(--primary)]">
+                {avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  displayName.trim().charAt(0) || "?"
+                )}
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium leading-tight text-foreground">
+                  {displayName}
+                </span>
+                <span className="block truncate text-[11px] leading-tight text-[var(--muted)]">
+                  {role === "admin"
+                    ? t("panel.roleAdmin")
+                    : role === "publisher"
+                      ? t("panel.rolePublisher")
+                      : t("panel.roleCustomer")}
+                </span>
+              </span>
+            </Link>
+          ) : (
+            <span className="flex-1" />
+          )}
+          <LanguageSwitcher current={locale} label={t("nav.language")} />
+          <ThemeSwitch />
+        </div>
+
+        {/* The one site switcher. Directly under the profile card so it reads as
+            "who I am / what I'm working on", above the nav it changes the meaning of. */}
+        <PanelSiteSwitcher sites={sites} currentId={editingSiteId} onChanged={close} />
+
+        <div className="flex flex-1 flex-col overflow-y-auto px-3 pb-[env(safe-area-inset-bottom)]">
           <NavContent
-            isPlatform={isPlatform}
-            businessRole={businessRole}
+            role={role}
             features={features}
             canSell={canSell}
-            canApplyBusiness={canApplyBusiness}
-            isBusinessManager={isBusinessManager}
             pendingActions={pendingActions}
-            collapsed={collapsed}
             onItemClick={close}
-            onOpenAssets={openAssets}
-            initialPins={pins}
-            initialGroupOverrides={groupOverrides}
+            onOpenAssets={() => setAssetsOpen(true)}
           />
         </div>
       </aside>
 
-      {/* Spacer: holds the place the fixed sidebar occupies, at whichever width. */}
-      <div
-        className={`hidden shrink-0 transition-[width] md:block ${collapsed ? "w-16" : "w-64"}`}
-        aria-hidden
-      />
+      {/* Spacer for desktop: takes space so main content is beside sidebar */}
+      <div className="hidden w-64 shrink-0 md:block" aria-hidden />
 
+      <AssetLibraryModal open={assetsOpen} onClose={() => setAssetsOpen(false)} />
     </>
   );
 }

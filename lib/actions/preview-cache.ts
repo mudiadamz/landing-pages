@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/db/server";
+import { createClient } from "@/lib/supabase/server";
 
 /**
  * Force a product's preview to be served fresh.
@@ -9,9 +9,8 @@ import { createClient } from "@/lib/db/server";
  * There is no API that empties the CDN here, and pretending otherwise is how
  * this project already lost a day: a Route Handler that sets its own
  * Cache-Control owns the edge entry, and `revalidatePath` does not touch it.
- * Measured at the time, back when a CDN still fronted this app — after an edit,
- * `?cb=<random>` returned new text while the plain URL returned old from an
- * upstream HIT (`age: 1058`).
+ * Measured at the time — after an edit, `?cb=<random>` returned new text while
+ * the plain URL returned old with `x-vercel-cache: HIT, age: 1058`.
  *
  * So this purges by rotating the key instead. Stamping `preview_purged_at`
  * feeds lib/epub-version.ts, every preview URL for the product becomes a URL
@@ -25,15 +24,15 @@ import { createClient } from "@/lib/db/server";
 export async function purgePreviewCache(
   pageId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Unauthorized" };
 
   // RLS decides whether this user may touch the row; select the slug back so we
   // only revalidate paths that actually exist.
-  const { data, error } = await db
+  const { data, error } = await supabase
     .from("lp_landing_pages")
     .update({ preview_purged_at: new Date().toISOString() })
     .eq("id", pageId)

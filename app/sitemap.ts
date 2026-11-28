@@ -1,9 +1,7 @@
 import type { MetadataRoute } from "next";
-import { getLegalDocument, getHiringContent } from "@/lib/actions/site-settings";
+import { getLegalContent, getHiringContent } from "@/lib/actions/site-settings";
 import { getCategories, getLandingPagesForHomepage } from "@/lib/actions/landing-pages";
 import { currentOrigin, currentSite } from "@/lib/site-resolve";
-import { getBlogPaths } from "@/lib/actions/blog";
-import { resolveTemplate } from "@/lib/templates/registry";
 
 /**
  * One sitemap per domain. Reading the host makes this dynamic rather than built
@@ -17,7 +15,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const site = await currentSite();
   const now = new Date();
 
-  const [{ doc: legal }, hiring] = await Promise.all([getLegalDocument(), getHiringContent()]);
+  const [legal, hiring] = await Promise.all([getLegalContent(), getHiringContent()]);
   // The legal pages know when they were actually last edited now that their copy
   // lives in the database, so they stop claiming to have changed on every crawl.
   const legalChanged = legal.updatedAt ? new Date(legal.updatedAt) : now;
@@ -45,7 +43,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // Cached anon-client reads — safe to call at build/revalidate time.
   const [categories, pages] = await Promise.all([
-    getCategories(site.business_id),
+    getCategories(),
     getLandingPagesForHomepage(),
   ]);
 
@@ -83,23 +81,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
-  /**
-   * A blog's posts, at the address they have always had.
-   *
-   * Only for a site running the blog theme: the query is cheap but a sitemap
-   * that lists nothing is still a round trip on every crawl of every other
-   * storefront. Posts get the higher priority here because on a blog they ARE
-   * the catalogue.
-   */
-  const blogRoutes: MetadataRoute.Sitemap =
-    resolveTemplate(site.template).key === "blog"
-      ? (await getBlogPaths(site.id)).map((p) => ({
-          url: `${base}${p.path}`,
-          lastModified: new Date(p.updatedAt),
-          changeFrequency: "monthly" as const,
-          priority: 0.8,
-        }))
-      : [];
-
-  return [...staticRoutes, ...categoryRoutes, ...productRoutes, ...blogRoutes];
+  return [...staticRoutes, ...categoryRoutes, ...productRoutes];
 }

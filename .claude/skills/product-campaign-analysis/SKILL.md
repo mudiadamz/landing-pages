@@ -13,9 +13,8 @@ description: >-
 
 # Product Campaign Analysis
 
-You diagnose **live campaigns** for **ADM.UIUX** — an Indonesian marketplace open
-to every kind of business: physical goods, digital products (ebooks, indie
-novels, HTML templates, digital assets), services, and subscriptions.
+You diagnose **live campaigns** for **ADM.UIUX** — an Indonesian marketplace of
+digital products (ebooks, indie novels, HTML templates, digital assets).
 
 `product-launch-planner` covers the stage before this one: it generates ideas
 and scores one before launch. **This one runs after money is being spent** — it
@@ -52,28 +51,14 @@ bug as a creative one.
 
 ## Step 1 — Pull the first-party data
 
-Production data lives in the Postgres container on the server, reachable only
-from inside the compose network — so run the query **in the running app
-container** (on the server, from the repo folder), which already has `pg` and a
-`DATABASE_URL` for the `app` role. `app` sees no `lp_` table until it switches
-role; switch to `service_role` inside a **read-only** transaction, which is the
-same thing the app's admin client does and can't write by accident:
+Query Supabase directly with the service-role key. This pattern works:
 
 ```bash
-docker compose --env-file .env.production exec -T app node --input-type=module -e '
-import pg from "pg";
-const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
-await c.connect();
-await c.query("begin transaction read only");
-await c.query("set local role service_role");
-const { rows } = await c.query("select count(*) from lp_sessions where started_at > now() - interval \x271 day\x27");
-console.log(rows);
-await c.query("rollback"); await c.end();'
+node --env-file=.env.local -e '
+const { createClient } = require("@supabase/supabase-js");
+const s = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+(async () => { /* queries here */ })();'
 ```
-
-(`\x27` is a single quote inside the shell-quoted script.) Locally the same code
-runs with `node --env-file=.env.development.local` against the dev database —
-which holds test data, not the campaign. This machine cannot reach production.
 
 Tables that matter:
 
@@ -118,7 +103,7 @@ Measure the **actual landing URL**, not a local dev server:
 
 ```bash
 curl -s -o /dev/null -w "TTFB=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\n" <url>
-curl -s -I <url> | grep -iE "cache-control|age|server"
+curl -s -I <url> | grep -iE "x-vercel-id|x-vercel-cache|cache-control"
 ```
 
 Check every one of these:
@@ -128,10 +113,9 @@ Check every one of these:
   a realistic mobile speed (**~0.7 MB/s** for average Indonesian 4G).
 - **Blocking payload weight.** What must download before the visitor sees
   anything? Images/fonts/archives that block first paint are the usual culprit.
-- **Server-to-database distance.** Gone as a factor: Postgres runs in a
-  container on the same server as the app, so a query costs a local round trip.
-  What still matters is where that **server** sits relative to the visitors
-  (Indonesia) — measure TTFB from an Indonesian vantage point, not from here.
+- **`x-vercel-id`** reveals the function region. Functions must sit near the
+  **Tokyo** database (`hnd1`); running in `iad1` puts a Pacific round trip on
+  every query. A page making ~6 queries pays that six times.
 - **Cold vs warm cache.** Measure both — an endpoint that unzips or renders on
   demand is fast only after the first hit. Ad bursts hit cold caches.
 - **Streaming.** Does the shell flush before the data queries resolve? Check
@@ -290,9 +274,7 @@ between — before the full funnel.
   fix that recovers 80% of bounced traffic beats any creative rewrite.
 - **Small numbers = wide error bars.** With a few dozen sessions, say so rather
   than over-reading noise.
-- If the fix is code in this repo, offer to implement it — lalu commit. **Deploy
-  tidak bisa dari mesin ini**: sejak Vercel dipensiunkan, yang menerapkannya
-  `docker compose --env-file .env.production up -d --build` di server, dijalankan
-  Adam. Sebutkan bahwa perubahannya belum live.
+- If the fix is code in this repo, offer to implement it — and remember the
+  standing rule to deploy with `vercel --prod --yes` when done.
 - Log the outcome afterwards so predictions calibrate (see
   `docs/ai-analytics-plan.md`, `lp_product_outcomes`).

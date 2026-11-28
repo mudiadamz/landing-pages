@@ -1,9 +1,8 @@
 "use server";
 
 import { revalidatePath, updateTag } from "next/cache";
-import { createClient } from "@/lib/db/server";
-import { requireAdmin, requireFeature } from "./profiles";
-import { editingSite } from "@/lib/site-resolve";
+import { createClient } from "@/lib/supabase/server";
+import { requireFeature } from "./profiles";
 
 export type CategoryRow = {
   id: string;
@@ -19,8 +18,8 @@ export async function getAdminCategories(): Promise<CategoryRow[]> {
   const isAdmin = await requireFeature("categories");
   if (!isAdmin) return [];
 
-  const db = await createClient();
-  const { data, error } = await db
+  const supabase = await createClient();
+  const { data, error } = await supabase
     .from("lp_landing_page_categories")
     .select("id, name, slug, sort_order, icon, parent_id")
     .order("sort_order", { ascending: true });
@@ -35,7 +34,7 @@ export async function getAdminCategories(): Promise<CategoryRow[]> {
  * Returns an error message, or null when valid.
  */
 async function validateParent(
-  db: Awaited<ReturnType<typeof createClient>>,
+  supabase: Awaited<ReturnType<typeof createClient>>,
   selfId: string | null,
   parentId: string | null,
 ): Promise<string | null> {
@@ -43,7 +42,7 @@ async function validateParent(
   if (selfId && parentId === selfId)
     return "Kategori tidak bisa menjadi induk dirinya sendiri.";
 
-  const { data: parent } = await db
+  const { data: parent } = await supabase
     .from("lp_landing_page_categories")
     .select("id, parent_id")
     .eq("id", parentId)
@@ -53,7 +52,7 @@ async function validateParent(
     return "Induk harus kategori utama (maksimal 2 tingkat).";
 
   if (selfId) {
-    const { count } = await db
+    const { count } = await supabase
       .from("lp_landing_page_categories")
       .select("id", { count: "exact", head: true })
       .eq("parent_id", selfId);
@@ -70,25 +69,20 @@ export async function createCategory(
   icon: string = "default",
   parent_id: string | null = null,
 ): Promise<{ ok: boolean; error?: string; id?: string }> {
-  // Company only, and on purpose — not requireFeature("categories"), which
-  // lets every Agent through. Categories are ONE catalog shared by all
-  // storefronts: each site's shelf is a slice of it (lp_sites.category_ids), so
-  // renaming or deleting one changes every domain at once. The database already
-  // said so (Company-only policies); this used to let an Agent in and then
-  // fail on the write. See docs/plans/test-before-leaving-supabase.md, fase 5.
-  if (!(await requireAdmin())) return { ok: false, error: "Hanya Company yang bisa mengubah kategori." };
+  const isAdmin = await requireFeature("categories");
+  if (!isAdmin) return { ok: false, error: "Akses ditolak." };
 
   const normalizedSlug = slug.toLowerCase().trim().replace(/\s+/g, "-");
   if (!normalizedSlug) return { ok: false, error: "Slug tidak boleh kosong." };
   if (!name.trim()) return { ok: false, error: "Nama tidak boleh kosong." };
 
-  const db = await createClient();
-  const parentError = await validateParent(db, null, parent_id);
+  const supabase = await createClient();
+  const parentError = await validateParent(supabase, null, parent_id);
   if (parentError) return { ok: false, error: parentError };
 
-  const { data, error } = await db
+  const { data, error } = await supabase
     .from("lp_landing_page_categories")
-    .insert({ name: name.trim(), slug: normalizedSlug, sort_order, icon, parent_id, business_id: (await editingSite()).business_id })
+    .insert({ name: name.trim(), slug: normalizedSlug, sort_order, icon, parent_id })
     .select("id")
     .single();
 
@@ -109,23 +103,18 @@ export async function updateCategory(
   icon: string = "default",
   parent_id: string | null = null,
 ): Promise<{ ok: boolean; error?: string }> {
-  // Company only, and on purpose — not requireFeature("categories"), which
-  // lets every Agent through. Categories are ONE catalog shared by all
-  // storefronts: each site's shelf is a slice of it (lp_sites.category_ids), so
-  // renaming or deleting one changes every domain at once. The database already
-  // said so (Company-only policies); this used to let an Agent in and then
-  // fail on the write. See docs/plans/test-before-leaving-supabase.md, fase 5.
-  if (!(await requireAdmin())) return { ok: false, error: "Hanya Company yang bisa mengubah kategori." };
+  const isAdmin = await requireFeature("categories");
+  if (!isAdmin) return { ok: false, error: "Akses ditolak." };
 
   const normalizedSlug = slug.toLowerCase().trim().replace(/\s+/g, "-");
   if (!normalizedSlug) return { ok: false, error: "Slug tidak boleh kosong." };
   if (!name.trim()) return { ok: false, error: "Nama tidak boleh kosong." };
 
-  const db = await createClient();
-  const parentError = await validateParent(db, id, parent_id);
+  const supabase = await createClient();
+  const parentError = await validateParent(supabase, id, parent_id);
   if (parentError) return { ok: false, error: parentError };
 
-  const { error } = await db
+  const { error } = await supabase
     .from("lp_landing_page_categories")
     .update({ name: name.trim(), slug: normalizedSlug, sort_order, icon, parent_id })
     .eq("id", id);
@@ -142,16 +131,11 @@ export async function updateCategory(
 export async function deleteCategory(
   id: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  // Company only, and on purpose — not requireFeature("categories"), which
-  // lets every Agent through. Categories are ONE catalog shared by all
-  // storefronts: each site's shelf is a slice of it (lp_sites.category_ids), so
-  // renaming or deleting one changes every domain at once. The database already
-  // said so (Company-only policies); this used to let an Agent in and then
-  // fail on the write. See docs/plans/test-before-leaving-supabase.md, fase 5.
-  if (!(await requireAdmin())) return { ok: false, error: "Hanya Company yang bisa mengubah kategori." };
+  const isAdmin = await requireFeature("categories");
+  if (!isAdmin) return { ok: false, error: "Akses ditolak." };
 
-  const db = await createClient();
-  const { error } = await db
+  const supabase = await createClient();
+  const { error } = await supabase
     .from("lp_landing_page_categories")
     .delete()
     .eq("id", id);

@@ -1,19 +1,19 @@
 "use client";
 
 /**
- * Attachment uploads: browser → storage route (/api/storage/object), directly.
+ * Attachment uploads: browser → Supabase Storage, directly.
  *
- * The standalone app posted files as base64 inside the chat request. Base64 costs
- * a third more bytes and makes the app hold every attachment in memory just to
- * forward it, so instead the bytes go straight to the private `chat-attachments`
- * bucket and only the resulting PATHS travel in the chat request. Same reasoning,
- * and the same pattern, as `lib/upload-client.ts` for product files.
+ * The standalone app posted files as base64 inside the chat request. That cannot
+ * work here — Vercel caps a function's request body at ~4.5 MB, which one photo
+ * can exceed — so the bytes go straight to the private `chat-attachments` bucket
+ * and only the resulting PATHS travel in the chat request. Same reasoning, and the
+ * same pattern, as `lib/upload-client.ts` for product files.
  *
  * Confinement to the uploader's own folder is a Storage RLS policy, not a check
  * here: this file runs in the browser, so nothing it does is a guarantee.
  */
 
-import { createClient } from "@/lib/db/client";
+import { createClient } from "@/lib/supabase/client";
 import type { MessageKey } from "@/lib/i18n";
 
 export type PendingFile = {
@@ -80,10 +80,10 @@ export async function uploadChatFiles(
 ): Promise<{ refs: UploadedRef[] } | { error: string }> {
   if (!files.length) return { refs: [] };
 
-  const db = createClient();
+  const supabase = createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
   if (!user) return { error: t("chat.sessionExpired") };
 
   const refs: UploadedRef[] = [];
@@ -91,7 +91,7 @@ export async function uploadChatFiles(
     // Timestamped, so re-picking the same file is a new object rather than an
     // upsert (the bucket grants INSERT only, exactly as the download bucket does).
     const path = `${user.id}/chat/${Date.now()}-${safeName(pending.name)}`;
-    const { error } = await db.storage
+    const { error } = await supabase.storage
       .from("chat-attachments")
       .upload(path, pending.file, { contentType: pending.mime, upsert: false });
     if (error) return { error: t("chat.uploadFailed", { name: pending.name, reason: error.message }) };

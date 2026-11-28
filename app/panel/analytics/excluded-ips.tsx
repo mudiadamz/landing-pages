@@ -202,13 +202,13 @@ function ExcludedIpsDialog({
               value={ip}
               onChange={(e) => setIp(e.target.value)}
               placeholder={t("analytics.ipPlaceholder")}
-              className="min-w-[10rem] flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 font-mono text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40"
+              className="min-w-[10rem] flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 font-mono text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40"
             />
             <input
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder={t("analytics.noteOptional")}
-              className="min-w-[8rem] flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40"
+              className="min-w-[8rem] flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40"
             />
             <button
               type="button"
@@ -235,7 +235,7 @@ function ExcludedIpsDialog({
                       type="button"
                       onClick={() => purge(r.ip)}
                       disabled={pending}
-                      className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] font-medium text-amber-600 hover:bg-amber-500/25 disabled:opacity-50 dark:text-amber-400"
+                      className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-600 hover:bg-amber-500/25 disabled:opacity-50 dark:text-amber-400"
                       title={t("analytics.staleSession")}
                     >
                       {t("analytics.staleSessionCount", { count: r.sessions })}

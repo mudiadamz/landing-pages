@@ -1,19 +1,16 @@
 import { redirect } from "next/navigation";
-import { deniedPath } from "@/lib/panel-view";
-import { PanelSiteFilter } from "@/components/panel-site-filter";
 import { requireFeature } from "@/lib/actions/profiles";
 import { getContactsForAdmin } from "@/lib/actions/contacts";
 import { panelScope } from "@/lib/site-scope";
 import { SiteScopeCoverage } from "@/components/site-scope-coverage";
 import { PanelPageHeader } from "@/components/panel-page-header";
-import { EmptyState } from "@/components/ui/empty-state";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
 
 export default async function ContactsPage() {
   const t = translator(await requestLocale());
   const ok = await requireFeature("contacts");
-  if (!ok) redirect(deniedPath("contacts"));
+  if (!ok) redirect("/panel");
 
   const [contacts, scope] = await Promise.all([getContactsForAdmin(), panelScope()]);
 
@@ -29,7 +26,6 @@ export default async function ContactsPage() {
 
   return (
     <div className="space-y-6">
-      <PanelSiteFilter />
       <PanelPageHeader backHref="/panel" title={t("panel.titleContacts")} />
 
       <SiteScopeCoverage
@@ -41,10 +37,9 @@ export default async function ContactsPage() {
       />
 
       {contacts.length === 0 ? (
-        <EmptyState
-          title={t("panel.noContacts")}
-          description={t("panel.contactsEmpty")}
-        />
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-8 sm:p-12 text-center shadow-sm">
+          {t("panel.noContacts")}
+        </div>
       ) : (
         <>
           <div className="sm:hidden space-y-3">

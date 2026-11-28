@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/db/server";
+import { createClient } from "@/lib/supabase/server";
 import { currentSiteId } from "@/lib/site-resolve";
 import {
   ANSWER_LOCK_HEARTBEAT_MS,
@@ -25,15 +25,8 @@ import { UpstreamError, parseDelta, streamChat, toSources, type ChatMessage, typ
 import { contextBlock, expandQuery, runSearch, shouldSearch, stripWebPrefix } from "@/lib/mbahgpt/web-search";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
-import {
-  effectivePlan,
-  resolvePlanLimits,
-  resolvePlanMeta,
-  visiblePlanKeys,
-  withinLimit,
-  type PlanLimits,
-} from "@/lib/plans";
-import { getPlanLimits, getPlanMeta } from "@/lib/actions/site-settings";
+import { effectivePlan, resolvePlanLimits, withinLimit, PLANS, type PlanLimits } from "@/lib/plans";
+import { getPlanLimits } from "@/lib/actions/site-settings";
 import { chatMessagesUsed } from "@/lib/mbahgpt/quota";
 
 /**
@@ -90,13 +83,8 @@ function sse(obj: unknown): Uint8Array {
   return encoder.encode(`data: ${JSON.stringify(obj)}\n\n`);
 }
 
-/**
- * `upgrade` marks the refusals a bigger plan would have allowed, so the client
- * can offer the way out beside the message instead of leaving the reader to
- * work out that "quota spent" is something they can do anything about.
- */
-function fail(message: string, status: number, opts: { upgrade?: boolean } = {}) {
-  return NextResponse.json({ error: message, ...(opts.upgrade ? { upgrade: true } : {}) }, { status });
+function fail(message: string, status: number) {
+  return NextResponse.json({ error: message }, { status });
 }
 
 /** A bound translator, for the messages this route sends back. */
@@ -106,11 +94,11 @@ export async function POST(req: NextRequest) {
   // The reader's language, resolved once per request and threaded down. Every
   // message this route can produce is read by a person, including the ones that
   // travel inside the stream.
-  const [db, locale] = await Promise.all([createClient(), requestLocale()]);
+  const [supabase, locale] = await Promise.all([createClient(), requestLocale()]);
   const t = translator(locale);
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
   if (!user) return fail(t("chat.signInRequired"), 401);
 
   // Said plainly rather than surfaced as a 500 from the first upstream call: an
@@ -136,13 +124,11 @@ export async function POST(req: NextRequest) {
    * Read once, here, and threaded down — not read again inside the stream, where a
    * second lookup could disagree with the one the quota was checked against.
    */
-  const [{ data: profile }, overrides, meta] = await Promise.all([
-    db.from("lp_profiles").select("plan, plan_expires_at").eq("id", user.id).maybeSingle(),
+  const [{ data: profile }, overrides] = await Promise.all([
+    supabase.from("lp_profiles").select("plan, plan_expires_at").eq("id", user.id).maybeSingle(),
     // Per storefront: what Pro is worth is decided by the domain the visitor is
     // on, because that is whose model bill it lands on.
     getPlanLimits(),
-    // What the tiers are CALLED here, and whether this domain offers any.
-    getPlanMeta(),
   ]);
   const plan = effectivePlan(profile?.plan, profile?.plan_expires_at ?? null);
   const limits = resolvePlanLimits(plan, overrides);
@@ -152,9 +138,9 @@ export async function POST(req: NextRequest) {
   const fileCap = Math.min(MAX_FILES, limits.chatMaxFiles);
   if (uploads.length > fileCap) return fail(t("chat.maxFiles", { count: fileCap }), 400);
 
-  // Files were uploaded straight to Storage by the browser (see
-  // lib/upload-client.ts), so what arrives here is a set of paths rather than
-  // bytes. Two things are checked: the path is inside this user's own folder,
+  // Files were uploaded straight to Storage by the browser (Server Actions and
+  // route bodies are capped at ~4.5 MB on Vercel), so what arrives here is a set
+  // of paths. Two things are checked: the path is inside this user's own folder,
   // and the type is one the model can actually be given. The byte ceiling that is
   // really ENFORCED is the bucket's own file_size_limit — `size` below is what the
   // browser claimed, and it is used for the running total and the UI only.
@@ -174,7 +160,7 @@ export async function POST(req: NextRequest) {
   // counter would reset constantly, and several people share an IP behind NAT.
   if (RATE_LIMIT > 0) {
     const since = new Date(Date.now() - 60_000).toISOString();
-    const { count } = await db
+    const { count } = await supabase
       .from("lp_chat_messages")
       .select("id", { count: "exact", head: true })
       .eq("user_id", user.id)
@@ -185,18 +171,11 @@ export async function POST(req: NextRequest) {
 
   // The plan's daily quota. A different guard from the rate limit above: that one
   // stops a burst, this one stops a day.
-  const spent = await chatMessagesUsed(db, user.id);
+  const spent = await chatMessagesUsed(supabase, user.id);
   if (!withinLimit(spent, limits.chatMessagesPerDay)) {
     return fail(
-      t("chat.quotaSpent", {
-        plan: resolvePlanMeta(plan, meta).label,
-        limit: limits.chatMessagesPerDay ?? 0,
-      }),
+      t("chat.quotaSpent", { plan: PLANS[plan].label, limit: limits.chatMessagesPerDay ?? 0 }),
       429,
-      // Only where there is something to upgrade TO. On a storefront that shows
-      // no tiers the wall is still a wall, but pointing at a page that 404s
-      // would make it a worse one.
-      { upgrade: visiblePlanKeys(meta).length > 0 },
     );
   }
 
@@ -205,7 +184,7 @@ export async function POST(req: NextRequest) {
   // RLS scopes this read to the caller, so a miss covers both a deleted chat and
   // somebody else's — and both get the same answer below.
   const existing = requested
-    ? (await db.from("lp_chat_sessions").select("id").eq("id", requested).maybeSingle()).data
+    ? (await supabase.from("lp_chat_sessions").select("id").eq("id", requested).maybeSingle()).data
     : null;
 
   let sessionId: string;
@@ -223,7 +202,7 @@ export async function POST(req: NextRequest) {
      * X-Session-Id header, which the client already reads.
      */
     const siteId = await currentSiteId();
-    const { data, error } = await db
+    const { data, error } = await supabase
       .from("lp_chat_sessions")
       .insert({ user_id: user.id, site_id: siteId || null, model: MODEL })
       .select("id")
@@ -237,7 +216,7 @@ export async function POST(req: NextRequest) {
   // conversation — and the browser cannot enforce that for the browser next door.
   const claimedAt = new Date().toISOString();
   const staleBefore = new Date(Date.now() - ANSWER_LOCK_STALE_MS).toISOString();
-  const { data: locked } = await db
+  const { data: locked } = await supabase
     .from("lp_chat_sessions")
     .update({ answering_at: claimedAt })
     .eq("id", sessionId)
@@ -257,7 +236,7 @@ export async function POST(req: NextRequest) {
   const lock = { heldAt: claimedAt };
 
   const release = async () => {
-    await db
+    await supabase
       .from("lp_chat_sessions")
       .update({ answering_at: null })
       .eq("id", sessionId)
@@ -266,7 +245,7 @@ export async function POST(req: NextRequest) {
 
   try {
     return await runTurn({
-      db,
+      supabase,
       userId: user.id,
       sessionId,
       content,
@@ -287,7 +266,7 @@ export async function POST(req: NextRequest) {
 }
 
 type Ctx = {
-  db: Awaited<ReturnType<typeof createClient>>;
+  supabase: Awaited<ReturnType<typeof createClient>>;
   userId: string;
   sessionId: string;
   content: string;
@@ -303,11 +282,11 @@ type Ctx = {
 };
 
 async function runTurn(ctx: Ctx): Promise<Response> {
-  const { db, userId, sessionId, content, uploads, forced, mode, retry, limits } = ctx;
+  const { supabase, userId, sessionId, content, uploads, forced, mode, retry, limits } = ctx;
 
   // Earlier turns decide two things: whether a bare follow-up still needs the web,
   // and what the search query should actually say.
-  const history = await loadHistory(db, sessionId);
+  const history = await loadHistory(supabase, sessionId);
 
   // A retry re-sends a message that already failed. "Failed to fetch" can mean the
   // request never arrived OR that it arrived and the connection then broke, so when
@@ -328,7 +307,7 @@ async function runTurn(ctx: Ctx): Promise<Response> {
 
   // -- store the user's message ---------------------------------------------
   if (!alreadyStored) {
-    const { data: inserted, error: insertError } = await db
+    const { data: inserted, error: insertError } = await supabase
       .from("lp_chat_messages")
       .insert({ session_id: sessionId, user_id: userId, role: "user", content })
       .select("id")
@@ -336,7 +315,7 @@ async function runTurn(ctx: Ctx): Promise<Response> {
     if (insertError || !inserted) throw new Error(insertError?.message || "could not store the message");
 
     if (uploads.length) {
-      await db.from("lp_chat_attachments").insert(
+      await supabase.from("lp_chat_attachments").insert(
         uploads.map((file) => ({
           message_id: inserted.id,
           user_id: userId,
@@ -353,7 +332,7 @@ async function runTurn(ctx: Ctx): Promise<Response> {
     // renamed chat is never overwritten by a later turn.
     const title = content.split(/\s+/).filter(Boolean).join(" ").slice(0, 60);
     if (title) {
-      await db.from("lp_chat_sessions").update({ title }).eq("id", sessionId).eq("title", "");
+      await supabase.from("lp_chat_sessions").update({ title }).eq("id", sessionId).eq("title", "");
     }
   }
 
@@ -361,11 +340,11 @@ async function runTurn(ctx: Ctx): Promise<Response> {
   // is available from this turn onward rather than only from the next one. Skipped
   // on a retry: the facts were already stored when the message first arrived, and
   // the dedupe index would make the chip say "0 saved" anyway.
-  const captured = alreadyStored ? 0 : await captureMemories(db, userId, sessionId, content);
+  const captured = alreadyStored ? 0 : await captureMemories(supabase, userId, sessionId, content);
 
   const [prefs, memories] = await Promise.all([
-    db.from("lp_chat_prefs").select("response_instructions").eq("user_id", userId).maybeSingle(),
-    db.from("lp_chat_memories").select("id, text, pinned, created_at"),
+    supabase.from("lp_chat_prefs").select("response_instructions").eq("user_id", userId).maybeSingle(),
+    supabase.from("lp_chat_memories").select("id, text, pinned, created_at"),
   ]);
 
   const selected = rankMemories((memories.data ?? []) as ChatMemory[], content);
@@ -383,8 +362,8 @@ async function runTurn(ctx: Ctx): Promise<Response> {
 /** Whether an assistant turn came from a search — enough to steer the next one. */
 type HistoryRow = StoredMessage & { hadSources: boolean };
 
-async function loadHistory(db: Ctx["db"], sessionId: string): Promise<HistoryRow[]> {
-  const { data } = await db
+async function loadHistory(supabase: Ctx["supabase"], sessionId: string): Promise<HistoryRow[]> {
+  const { data } = await supabase
     .from("lp_chat_messages")
     .select("id, role, content, sources, lp_chat_attachments(id, name, mime, size, storage_path)")
     .eq("session_id", sessionId)
@@ -410,7 +389,7 @@ async function loadHistory(db: Ctx["db"], sessionId: string): Promise<HistoryRow
 
 /** Store what the user asked to remember; returns how many were new. */
 async function captureMemories(
-  db: Ctx["db"],
+  supabase: Ctx["supabase"],
   userId: string,
   sessionId: string,
   content: string,
@@ -422,7 +401,7 @@ async function captureMemories(
   // itself — a single batch would fail whole and lose the new facts with it.
   let saved = 0;
   for (const text of facts) {
-    const { error } = await db
+    const { error } = await supabase
       .from("lp_chat_memories")
       .insert({ user_id: userId, text, session_id: sessionId });
     if (!error) saved += 1;
@@ -438,7 +417,7 @@ function streamTurn(
   ctx: Ctx,
   turn: { system: string; searching: boolean; searchLocked: boolean; resolved: string; captured: number },
 ): Response {
-  const { db, userId, sessionId, release, lock, t, limits } = ctx;
+  const { supabase, userId, sessionId, release, lock, t, limits } = ctx;
 
   // What the reply accumulates to. Held out here so the disconnect path can
   // persist exactly what had arrived.
@@ -468,7 +447,7 @@ function streamTurn(
     if (state.finished) return;
     beating = (async () => {
       const next = new Date().toISOString();
-      const { data, error } = await db
+      const { data, error } = await supabase
         .from("lp_chat_sessions")
         .update({ answering_at: next })
         .eq("id", sessionId)
@@ -509,7 +488,7 @@ function streamTurn(
             merged.push(source);
           }
         }
-        await db.from("lp_chat_messages").insert({
+        await supabase.from("lp_chat_messages").insert({
           session_id: sessionId,
           user_id: userId,
           role: "assistant",
@@ -519,7 +498,7 @@ function streamTurn(
         });
       }
       // Bump updated_at so the sidebar keeps most-recent-first order.
-      await db.from("lp_chat_sessions").update({ updated_at: new Date().toISOString() }).eq("id", sessionId);
+      await supabase.from("lp_chat_sessions").update({ updated_at: new Date().toISOString() }).eq("id", sessionId);
     } finally {
       await release();
     }
@@ -576,8 +555,8 @@ function streamTurn(
 
         // Rebuilt AFTER the user message was stored, so the turn being answered is
         // part of it — the same reason the Python version read the DB here.
-        const history = await loadHistory(db, sessionId);
-        const { messages, needsPdf } = await buildMessages(history, (path) => loadBytes(db, path));
+        const history = await loadHistory(supabase, sessionId);
+        const { messages, needsPdf } = await buildMessages(history, (path) => loadBytes(supabase, path));
         const trimmed = trimHistory(messages, limits.chatHistory);
         const payload: ChatMessage[] = system ? [{ role: "system", content: system }, ...trimmed] : trimmed;
 
@@ -682,8 +661,8 @@ function collect(line: string, state: { reply: string; reasoning: string; citati
 }
 
 /** Attachment bytes, or null when the object is gone. */
-async function loadBytes(db: Ctx["db"], path: string): Promise<Uint8Array | null> {
-  const { data, error } = await db.storage.from("chat-attachments").download(path);
+async function loadBytes(supabase: Ctx["supabase"], path: string): Promise<Uint8Array | null> {
+  const { data, error } = await supabase.storage.from("chat-attachments").download(path);
   if (error || !data) return null;
   return new Uint8Array(await data.arrayBuffer());
 }

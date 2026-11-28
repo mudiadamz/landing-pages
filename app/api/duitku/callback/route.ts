@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ensureSiteMembership } from "@/lib/actions/profiles";
-import { createAdminClient } from "@/lib/db/admin";
-import { recordSale } from "@/lib/ledger";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { grantBundleItems } from "@/lib/bundle";
 import { validateDuitkuCallback } from "@/lib/duitku";
 import { sendPurchaseConfirmationEmail } from "@/lib/email";
@@ -9,8 +7,6 @@ import { getSignedDownloadUrl } from "@/lib/actions/downloads";
 import { generateInvoiceNumber } from "@/lib/invoice";
 import { sendMetaPurchaseEvent } from "@/lib/meta-capi";
 import { effectivePlan } from "@/lib/plans";
-import { deliversFile, initialFulfillment, normalizeProductType } from "@/lib/product-type";
-import { normalizeShipping } from "@/lib/shipping";
 
 export async function POST(req: NextRequest) {
   try {
@@ -99,69 +95,16 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      const db = createAdminClient();
+      const supabase = createAdminClient();
       const paymentMethod = (formData.get("paymentCode") as string) ?? "duitku";
-
-      // What was bought decides whether the money finishes the transaction. A
-      // digital product is handed over by the same event that confirms payment;
-      // a physical good or a service leaves the seller with work to do, and
-      // that work needs a row somebody can see (20260924000000).
-      const { data: product } = await db
-        .from("lp_landing_pages")
-        .select("product_type")
-        .eq("id", landingPageId)
-        .maybeSingle();
-      const productType = normalizeProductType(product?.product_type);
-      const status = initialFulfillment(productType);
-
-      // The address the buyer typed before being sent to the gateway, parked by
-      // create-invoice because this request has no form and no session. Copied
-      // onto the order as a SNAPSHOT — the buyer moving house later must not
-      // rewrite where a parcel was actually sent (20260924010000).
-      const { data: parked } =
-        productType === "physical"
-          ? await db
-              .from("lp_pending_shipping")
-              .select(
-                "shipping_name, shipping_phone, shipping_address, shipping_city, shipping_province, shipping_postal_code, shipping_note",
-              )
-              .eq("user_id", userId)
-              .eq("landing_page_id", landingPageId)
-              .maybeSingle()
-          : { data: null };
-
-      const { error } = await db.from("lp_purchases").insert({
+      const { error } = await supabase.from("lp_purchases").insert({
         user_id: userId,
         landing_page_id: landingPageId,
         amount: Number(amount) || 0,
         payment_method: paymentMethod,
         invoice_number: generateInvoiceNumber(),
         site_id: siteId,
-        fulfillment_status: status,
-        fulfilled_at: status === "done" ? new Date().toISOString() : null,
-        ...(parked ?? {}),
       });
-
-      // Pembeli jadi orang situs tempat dia membeli (fase 5). Ditulis di sini,
-      // bukan hanya saat insert berhasil: baris yang sudah ada berarti callback
-      // yang dikirim ulang, dan keanggotaannya tetap harus benar. Idempoten.
-      if (siteId) await ensureSiteMembership(userId, siteId);
-
-      // Business ledger (docs/plans/multi-business-saas.md, Fase 3): record the
-      // sale + commission only on a genuinely NEW purchase. Bookkeeping only, and
-      // wrapped so a ledger failure can never break the payment confirmation.
-      if (!error) {
-        try {
-          await recordSale(db, {
-            landingPageId,
-            siteId,
-            amount: Number(amount) || 0,
-            orderRef: merchantOrderId,
-          });
-        } catch (e) {
-          console.error("ledger recordSale failed (non-fatal):", e);
-        }
-      }
 
       if (error) {
         if (error.code === "23505") {
@@ -171,7 +114,7 @@ export async function POST(req: NextRequest) {
           // again. Taking the money and granting nothing is not an option, so a
           // fresh payment restores access. (Free re-claims deliberately do NOT:
           // see addPurchase, where undoing a revoke would cost nothing.)
-          const { data: existing } = await db
+          const { data: existing } = await supabase
             .from("lp_purchases")
             .select("id, revoked_at")
             .eq("user_id", userId)
@@ -179,7 +122,7 @@ export async function POST(req: NextRequest) {
             .maybeSingle();
 
           if (existing?.revoked_at) {
-            await db
+            await supabase
               .from("lp_purchases")
               .update({
                 revoked_at: null,
@@ -196,34 +139,18 @@ export async function POST(req: NextRequest) {
         }
         console.error("Duitku callback purchase insert error:", error);
       } else {
-        // The parked address has done its job. Dropped only on a genuinely new
-        // purchase, so a retried callback that hit the duplicate branch above
-        // still finds it — deleting it on every callback would mean a retry
-        // arriving first leaves the real insert with no address at all.
-        if (parked) {
-          await db
-            .from("lp_pending_shipping")
-            .delete()
-            .eq("user_id", userId)
-            .eq("landing_page_id", landingPageId);
-        }
-
         // A bundle also hands over everything inside it.
         await grantBundleItems(userId, landingPageId);
-        const { data: page } = await db
+        const { data: page } = await supabase
           .from("lp_landing_pages")
-          .select("title, slug, zip_url, product_type, fulfillment_note")
+          .select("title, slug, zip_url")
           .eq("id", landingPageId)
           .single();
 
         const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
 
         if (email) {
-          // Non-digital orders have nothing to download; the link in their
-          // email is where the order's status lives instead.
-          let downloadUrl = deliversFile(normalizeProductType(page?.product_type))
-            ? `${baseUrl}/panel`
-            : `${baseUrl}/panel/purchases`;
+          let downloadUrl = `${baseUrl}/panel`;
           if (page?.zip_url && page?.slug) {
             const signedUrl = await getSignedDownloadUrl(page.zip_url);
             if (signedUrl) {
@@ -234,9 +161,6 @@ export async function POST(req: NextRequest) {
             to: email,
             title: page?.title ?? "Landing Page",
             downloadUrl,
-            productType: normalizeProductType(page?.product_type),
-            fulfillmentNote: page?.fulfillment_note ?? null,
-            shipping: normalizeShipping(parked),
           });
         }
 

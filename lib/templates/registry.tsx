@@ -24,27 +24,7 @@ import { LinkbioCategory, LinkbioCategories } from "./linkbio/category";
 import { MbahgptHome } from "./mbahgpt/home";
 import { MbahgptHeader, MbahgptFooter } from "./mbahgpt/chrome";
 import { MbahgptCategory, MbahgptCategories } from "./mbahgpt/category";
-import { BlogHome } from "./blog/home";
-import { BlogHeader, BlogFooter } from "./blog/chrome";
 import type { Locale } from "@/lib/i18n";
-import type { BlogArchiveMonth, BlogLabel, BlogListing } from "@/lib/actions/blog";
-
-/**
- * What a blog storefront needs, which no other template has any use for.
- *
- * Optional on TemplateProps rather than required, and fetched in app/page.tsx
- * only when the site actually runs the blog theme — the contract that every
- * template receives the SAME props is about a template never choosing its own
- * data, not about every site paying for every template's queries. A blog
- * template handed `undefined` renders an empty state; it does not fetch.
- */
-export type BlogTemplateData = {
-  listing: BlogListing;
-  labels: BlogLabel[];
-  months: BlogArchiveMonth[];
-  /** The blog's own `/p/*.html` pages, for the footer nav. */
-  pages: { title: string; path: string }[];
-};
 
 /**
  * Frontend templates, so storefronts in different niches don't all look like a
@@ -97,8 +77,6 @@ export type TemplateProps = {
   activeCategories: string[];
   /** The owner's other sites, shown behind the link icon. Empty = no icon. */
   otherLinks: OtherLink[];
-  /** Posts, labels and archive — present only on a site running the blog theme. */
-  blog?: BlogTemplateData;
   /** Per-network social addresses; a blank one hides that icon. */
   socialUrls: SocialUrls;
 };
@@ -115,7 +93,7 @@ export type ChromeProps = {
   /**
    * This storefront's name, logo and icon. REQUIRED, not defaulted: the shared
    * header is a client component and cannot resolve the site itself, and an
-   * optional brand would let a new surface quietly render the Storefront mark on
+   * optional brand would let a new surface quietly render the ADM.UIUX mark on
    * somebody else's domain. Callers pass siteBrand(site); the TemplateHeader
    * dispatcher resolves it for the pages that don't already hold the site row.
    */
@@ -177,10 +155,8 @@ export type TemplateDef = {
   /**
    * The homepage is a full-viewport app that owns the bottom edge of the screen.
    *
-   * Read in app/layout.tsx and handed to the site-wide floating widgets, which
-   * match it against the live pathname themselves — the layout cannot, because
-   * its own pathname comes from a header and a header is only read on a full
-   * document load. Declared rather than sniffed, for the same reason as
+   * Read in app/layout.tsx, which then leaves the site-wide floating widgets off
+   * that one route. Declared rather than sniffed, for the same reason as
    * `hasBottomNav`: only the template knows what it draws, and the alternative is
    * a support bubble parked on top of a send button — which is exactly what the
    * Tawk launcher did on the chat template before this existed.
@@ -218,7 +194,7 @@ export const TEMPLATES: Record<string, TemplateDef> = {
     key: "default",
     label: "Marketplace",
     description:
-      "Tampilan Storefront sekarang: hero besar, grid kartu 3 kolom, testimoni, FAQ. Cocok untuk katalog campuran — template, aset, ebook.",
+      "Tampilan ADM.UIUX sekarang: hero besar, grid kartu 3 kolom, testimoni, FAQ. Cocok untuk katalog campuran — template, aset, ebook.",
     Home: DefaultHome,
     // The chrome the live site already ships. Untouched on purpose.
     Header: SiteHeader,
@@ -264,24 +240,6 @@ export const TEMPLATES: Record<string, TemplateDef> = {
     surfaces: { background: "#f5eee8", card: "#fffdfb" },
     defaultPalette: "breeze",
   },
-  blog: {
-    key: "blog",
-    label: "Blog",
-    description:
-      "Tulisan, bukan katalog: daftar posting terbaru, label, arsip per bulan, dan pencarian. URL-nya persis Blogger/Blogspot (/2026/09/judul.html, /p/halaman.html, /search/label/Nama), jadi blog yang pindah ke sini tidak kehilangan satu pun alamat lamanya. Isi diimpor dengan scripts/import-blogger.mjs.",
-    Home: BlogHome,
-    Header: BlogHeader,
-    Footer: BlogFooter,
-    // No Category/Categories: those are product-catalogue screens and a blog has
-    // no products. The registry falls back to the marketplace ones, which is
-    // what /category/* should render if a blog site ever has a category at all.
-    //
-    // No bottom nav: the reading surface is a column of text and the sidebar
-    // already carries navigation. A fixed bar would cover the last line of every
-    // post on a phone.
-    hasBottomNav: false,
-    defaultPalette: "ink",
-  },
   mbahgpt: {
     key: "mbahgpt",
     label: "MbahGPT (chat)",
@@ -296,14 +254,13 @@ export const TEMPLATES: Record<string, TemplateDef> = {
     // things fighting for that strip on a phone means one of them wins by accident.
     hasBottomNav: false,
     fullscreenHome: true,
-    // Aged paper, and a card a shade nearer white so a bubble still lifts off it.
-    //
-    // This is the one place the poster's parchment is allowed to be literal, and
-    // it is deliberately WEAKER than the poster: at full strength the ground
-    // starts competing with a long transcript, which is long-form reading. The
-    // ornament carries the theme; the paper only has to agree with it.
-    surfaces: { background: "#f5edda", card: "#fffaf0", rule: "#cbb583" },
-    defaultPalette: "wayang",
+    // Warm paper page, white cards — the palette the standalone app was designed
+    // in. A long transcript is long-form reading, and a tinted ground fights it.
+    surfaces: { background: "#faf8f5", card: "#ffffff" },
+    // Jade & Mango: the accent is the closest preset to the original's amber, and
+    // the accent here is load-bearing (the assistant's mark, the active session,
+    // the send button) rather than decorative.
+    defaultPalette: "jade",
   },
 };
 

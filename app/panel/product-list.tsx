@@ -96,7 +96,7 @@ function SortTh({
         className="inline-flex items-center gap-1 transition-colors hover:text-[var(--primary)]"
       >
         {label}
-        <span className={`text-[0.625rem] ${active ? "text-[var(--primary)]" : "text-[var(--muted)]/40"}`}>
+        <span className={`text-[10px] ${active ? "text-[var(--primary)]" : "text-[var(--muted)]/40"}`}>
           {active ? (sortDir === "asc" ? "▲" : "▼") : "↕"}
         </span>
       </button>
@@ -107,7 +107,7 @@ function SortTh({
 function HiddenBadge() {
   const t = useT();
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--background)] px-2 py-0.5 text-[0.625rem] font-medium text-[var(--muted)] ring-1 ring-[var(--border)]">
+    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--background)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted)] ring-1 ring-[var(--border)]">
       {t("panel.hidden")}
     </span>
   );
@@ -211,7 +211,7 @@ export function ProductList({
               setPage(1);
             }}
             placeholder={t("panel.searchProducts")}
-            className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] py-2 pl-9 pr-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40"
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] py-2 pl-9 pr-3 text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40"
           />
         </div>
 
@@ -223,7 +223,7 @@ export function ProductList({
               setPage(1);
             }}
             aria-label={t("home.filterLabel")}
-            className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40 sm:w-56"
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40 sm:w-56"
           >
             <option value="">{t("panel.allCategories")}</option>
             {categories
@@ -261,7 +261,7 @@ export function ProductList({
             setPage(1);
           }}
           aria-label={t("panel.sortBy")}
-          className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40 sm:hidden"
+          className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40 sm:hidden"
         >
           <option value="updated:desc">{t("panel.sortUpdatedDesc")}</option>
           <option value="updated:asc">{t("panel.sortUpdatedAsc")}</option>

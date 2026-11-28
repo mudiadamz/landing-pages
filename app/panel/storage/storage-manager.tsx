@@ -52,21 +52,6 @@ function cmpDate(a: StorageFile, b: StorageFile): number {
   return a.updatedAt.localeCompare(b.updatedAt);
 }
 
-/** Friendly names for the internal bucket ids the audit found exposed raw. */
-const BUCKET_LABELS: Record<string, string> = {
-  "landing-assets": "Aset situs",
-  "hiring-cv": "CV pelamar",
-  "chat-attachments": "Lampiran chat",
-};
-function bucketLabel(bucket: string): string {
-  return BUCKET_LABELS[bucket] ?? bucket;
-}
-
-/** Buckets holding personal / private data (KYC IDs, CVs, chat uploads). Storage
- *  is already Company-only, but these are flagged so an admin knows what they are
- *  looking at before opening them. */
-const SENSITIVE_BUCKETS = new Set(["hiring-cv", "chat-attachments"]);
-
 /** Split "a/b/c.png" into its folder and file name. Root files get "". */
 function splitPath(path: string): { dir: string; name: string } {
   const i = path.lastIndexOf("/");
@@ -113,7 +98,7 @@ function buildTree(rows: StorageFile[]): TreeNode[] {
     segments.pop(); // the file name itself is not a folder level
     const size = f.size ?? 0;
 
-    let cur = nodeAt(f.bucket, bucketLabel(f.bucket), null);
+    let cur = nodeAt(f.bucket, f.bucket, null);
     cur.count += 1;
     cur.size += size;
 
@@ -239,7 +224,7 @@ export function StorageManager({
             <option value="all">Semua bucket ({files.length})</option>
             {buckets.map((b) => (
               <option key={b} value={b}>
-                {bucketLabel(b)}{SENSITIVE_BUCKETS.has(b) ? " · sensitif" : ""} ({counts.get(b) ?? 0})
+                {b} ({counts.get(b) ?? 0})
               </option>
             ))}
           </select>
@@ -265,9 +250,8 @@ export function StorageManager({
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          aria-label={t("panel.storageSearch")}
           placeholder={t("panel.storageSearch")}
-          className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40 sm:max-w-xs"
+          className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40 sm:max-w-xs"
         />
       </div>
 
@@ -361,12 +345,7 @@ function TreeFolder({
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground" title={node.name}>
           {node.name}
         </span>
-        {depth === 0 && SENSITIVE_BUCKETS.has(node.key) && (
-          <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[0.625rem] font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
-            Sensitif
-          </span>
-        )}
-        <span className="shrink-0 text-[0.6875rem] text-[var(--muted)]">
+        <span className="shrink-0 text-[11px] text-[var(--muted)]">
           {t("panel.fileCount", { count: node.count, size: formatBytes(node.size) })}
         </span>
       </button>
@@ -410,7 +389,7 @@ function FileRow({ file: f, depth, ctx }: { file: StorageFile; depth: number; ct
         <p className="truncate font-mono text-xs text-foreground" title={f.path}>
           {splitPath(f.path).name}
         </p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.6875rem] text-[var(--muted)]">
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--muted)]">
           <span>{formatBytes(f.size)}</span>
           <span>{formatDate(f.updatedAt)}</span>
           {f.publicUrl && (
@@ -479,7 +458,7 @@ function FileGlyph({ mimetype }: { mimetype: string | null }) {
         : t.startsWith("video/")
           ? "VID"
           : (t.split("/")[1] || "FILE").slice(0, 4).toUpperCase();
-  return <span className="text-[0.5625rem] font-bold text-[var(--muted)]">{label}</span>;
+  return <span className="text-[9px] font-bold text-[var(--muted)]">{label}</span>;
 }
 
 function FolderIcon({ className }: { className?: string }) {

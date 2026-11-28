@@ -1,5 +1,5 @@
 import type { Viewport } from "next";
-import { createClient } from "@/lib/db/server";
+import { createClient } from "@/lib/supabase/server";
 import { getHomepageListing, getCategories, type HomepageSort } from "@/lib/actions/landing-pages";
 import { getPublicReviews, getReviewCounts } from "@/lib/actions/reviews";
 import { getHero } from "@/lib/actions/site-settings";
@@ -7,8 +7,6 @@ import { currentSite } from "@/lib/site-resolve";
 import { TemplateHomeView } from "@/lib/templates/chrome";
 import { getSiteContent, getOtherLinks, getSocialUrls } from "@/lib/actions/site-settings";
 import { requestLocale } from "@/lib/i18n/request";
-import { getBlogArchiveMonths, getBlogFeed, getBlogLabels, getBlogPages } from "@/lib/actions/blog";
-import { resolveTemplate } from "@/lib/templates/registry";
 
 /**
  * viewport-fit=cover so the top cover can reach past the notch into the status
@@ -39,7 +37,7 @@ type Props = {
  * like "shows every product on every domain" by fetching its own way.
  */
 export default async function Home({ searchParams }: Props) {
-  const db = await createClient();
+  const supabase = await createClient();
   const sp = await searchParams;
   const one = (v?: string | string[]) => (Array.isArray(v) ? v[0] : v) ?? "";
   const sort: HomepageSort = one(sp.sort) === "popular" ? "popular" : "newest";
@@ -57,12 +55,12 @@ export default async function Home({ searchParams }: Props) {
   ].slice(0, 20);
   const {
     data: { user },
-  } = await db.auth.getUser();
-  const site = await currentSite();
-  const [listing, categories, reviews, reviewCounts, hero, content, otherLinks, socialUrls, locale] =
+  } = await supabase.auth.getUser();
+  const [site, listing, categories, reviews, reviewCounts, hero, content, otherLinks, socialUrls, locale] =
     await Promise.all([
+    currentSite(),
     getHomepageListing({ sort, q, page, categorySlugs }),
-    getCategories(site.business_id),
+    getCategories(),
     getPublicReviews(),
     getReviewCounts(),
     getHero(),
@@ -72,31 +70,9 @@ export default async function Home({ searchParams }: Props) {
     requestLocale(),
   ]);
 
-  /**
-   * Blog data, only for a site actually running the blog theme.
-   *
-   * Fetched here like everything else — a template never fetches — but gated on
-   * the template so the other four storefronts do not pay for four queries
-   * against a table they have no rows in. `undefined` is a state the blog home
-   * renders (as an empty archive), not one it crashes on.
-   */
-  const blog =
-    resolveTemplate(site.template).key === "blog"
-      ? await (async () => {
-          const [listing, labels, months, blogPages] = await Promise.all([
-            getBlogFeed(page, site.id),
-            getBlogLabels(site.id),
-            getBlogArchiveMonths(site.id),
-            getBlogPages(site.id),
-          ]);
-          return { listing, labels, months, pages: blogPages };
-        })()
-      : undefined;
-
   return (
     <TemplateHomeView
       site={site}
-      blog={blog}
       locale={locale}
       pages={listing.items}
       listing={listing}

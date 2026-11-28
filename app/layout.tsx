@@ -5,6 +5,8 @@ import { getCustomJs, getTracking } from "@/lib/actions/site-settings";
 import { Geist, Geist_Mono } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import { RouteProgress } from "@/components/route-progress";
 import { CustomJsInjector } from "@/components/custom-js-injector";
 import { JsonLd } from "@/components/json-ld";
@@ -13,17 +15,14 @@ import { TawkChat } from "@/components/tawk-chat";
 import { PwaRegister } from "@/components/pwa-register";
 import { SessionTracker } from "@/components/session-tracker";
 import { GtmScripts } from "@/components/gtm-scripts";
-import { IOS_SPLASH_TARGETS, splashMedia, splashUrl } from "@/lib/ios-splash";
+import { IOS_SPLASH_TARGETS, splashFile, splashMedia } from "@/lib/ios-splash";
 import { currentOrigin, currentSite, type Site } from "@/lib/site-resolve";
 import { requestLocale } from "@/lib/i18n/request";
 import { LocaleProvider } from "@/lib/i18n/client";
 import { resolveTemplate } from "@/lib/templates/registry";
 import { getSiteContent } from "@/lib/actions/site-settings";
 import { paletteCss, paletteFromKey, surfaceCss } from "@/lib/palette";
-import { skinCss } from "@/lib/skin";
-import { DEFAULT_ICON } from "@/lib/site-brand";
-import { siteAppearance, type SiteAppearance } from "@/lib/site-appearance";
-import { APPLE_ICON_SPEC, iconUrl } from "@/lib/pwa-icons";
+import { DEFAULT_APPLE_ICON, DEFAULT_ICON } from "@/lib/site-brand";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -47,7 +46,7 @@ const aumanDisplay = localFont({
 });
 
 const DEFAULT_DESCRIPTION =
-  "Produk dan layanan siap pakai dari berbagai jenis bisnis. Gratis dan berbayar.";
+  "Produk digital siap pakai — template, landing page, dan aset digital. Gratis dan berbayar. By Adam Mudianto, software developer 15+ tahun. Support 1 bulan.";
 
 /**
  * Per-domain, because one deployment serves several niche storefronts: the brand
@@ -57,8 +56,7 @@ const DEFAULT_DESCRIPTION =
  */
 export async function generateMetadata(): Promise<Metadata> {
   const [site, origin] = await Promise.all([currentSite(), currentOrigin()]);
-  const look = siteAppearance(site, resolveTemplate(site.template));
-  const name = look.name;
+  const name = site.name || "ADM.UIUX";
   const title = site.tagline ? `${name} — ${site.tagline}` : name;
   // The site's own snippet, never one synthesised from the tagline: a tagline is a
   // headline and makes a uselessly short search result.
@@ -69,16 +67,17 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { default: title, template: `%s | ${name}` },
     description,
     keywords: [
-      "produk",
-      "layanan",
-      "jasa",
-      "katalog produk",
-      "belanja online",
-      "online store",
+      "produk digital",
+      "aset digital",
+      "digital assets",
+      "landing page",
+      "template HTML",
+      "HTML template",
+      "Adam Mudianto",
       name,
     ],
-    authors: [{ name, url: origin }],
-    creator: name,
+    authors: [{ name: "Adam Mudianto", url: origin }],
+    creator: "Adam Mudianto",
     openGraph: {
       type: "website",
       locale: "id_ID",
@@ -88,7 +87,7 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     twitter: { card: "summary_large_image", title, description },
     robots: { index: true, follow: true },
-    icons: siteIcons(site, look),
+    icons: siteIcons(site),
   };
 }
 
@@ -98,47 +97,33 @@ export async function generateMetadata(): Promise<Metadata> {
  * Declared here rather than by file convention — and app/icon.svg + app/favicon.ico
  * were MOVED to public/ to make that possible. Those filenames are a build-time
  * convention: Next emits their link tags for every response, and a build-time
- * asset cannot vary by host, so a niche domain would have worn the Storefront mark
+ * asset cannot vary by host, so a niche domain would have worn the ADM.UIUX mark
  * in its tab no matter what this function returned. In public/ they are ordinary
  * static files, referenced below as the fallback and still served at /favicon.ico
  * for browsers that ask for it without being told to.
  */
-function siteIcons(site: Site, look: SiteAppearance): Metadata["icons"] {
-  // Always the generated PNG, never the upload: iOS will not take an SVG here,
-  // and it composites nothing behind a transparent PNG — it renders it on black.
-  // The route draws the same mark on the storefront's own background, so this is
-  // the one icon that is correct for every kind of upload.
-  const apple = iconUrl(APPLE_ICON_SPEC, look.version);
+function siteIcons(site: Site): Metadata["icons"] {
   if (site.icon_url) {
     // One entry, not the site's plus the default: two <link rel="icon"> tags let the
     // browser choose, and it sometimes chooses the wrong one.
-    return { icon: site.icon_url, shortcut: site.icon_url, apple };
+    return { icon: site.icon_url, shortcut: site.icon_url, apple: site.icon_url };
   }
   return {
     icon: DEFAULT_ICON,
     shortcut: "/favicon.ico",
-    apple,
+    apple: DEFAULT_APPLE_ICON,
   };
 }
 
 /**
- * Tag-manager, live chat and custom JS — all three need a settings lookup. Kept
- * out of the layout body so a database round trip can't delay the document's
- * first byte.
+ * Tag-manager + custom JS, both of which need a settings lookup. Kept out of the
+ * layout body so a database round trip can't delay the document's first byte.
  */
-async function DeferredScripts({ fullscreenHome }: { fullscreenHome: boolean }) {
+async function DeferredScripts() {
   const [customJs, tracking] = await Promise.all([getCustomJs(), getTracking()]);
   return (
     <>
       <GtmScripts gtmId={tracking.gtmId} />
-      {/* Moved in here with the settings read it now depends on: the Tawk ids are
-          per-storefront (/panel/tracking), not hardcoded. A site with no chat
-          configured renders nothing at all. */}
-      <TawkChat
-        propertyId={tracking.tawkPropertyId}
-        widgetId={tracking.tawkWidgetId}
-        fullscreenHome={fullscreenHome}
-      />
       {customJs ? <CustomJsInjector script={customJs} /> : null}
     </>
   );
@@ -166,11 +151,6 @@ export default async function RootLayout({
   // another domain would arrive here to a half-dark page with no way back.
   const template = resolveTemplate(site.template);
   const lightOnly = !!template.lightOnly;
-  // The colours the OS paints before any CSS exists: the toolbar tint, and the
-  // launch image behind the app while it boots. Per storefront, because a
-  // template that isn't painted on #fdfcfb would otherwise flash the wrong
-  // colour on every cold start. See lib/site-appearance.ts.
-  const look = siteAppearance(site, template);
 
   // The homepage may tint the browser toolbar to match its cover. Read only for
   // "/" — every other route would pay for a lookup it never uses, and the header
@@ -181,12 +161,7 @@ export default async function RootLayout({
   // A template whose homepage is a full-viewport app owns the bottom edge of that
   // route, so the site-wide floating widgets stay off it — the Tawk launcher was
   // landing on top of the chat template's send button.
-  //
-  // Whether the TEMPLATE has such a homepage, not whether this request is on it:
-  // `pathname` comes from a header, so it is only re-read on a full document load,
-  // and deciding here meant a client-side navigation carried the previous route's
-  // answer with it. TawkChat matches it against the live pathname itself.
-  const fullscreenHome = !!template.fullscreenHome;
+  const fullscreenHome = !!template.fullscreenHome && pathname === "/";
   const isDark = themeCookie?.value === "dark" && !lightOnly;
 
   return (
@@ -200,7 +175,7 @@ export default async function RootLayout({
             frame and then snap back to the page background. */}
         <meta
           name="theme-color"
-          content={coverTheme || (isDark ? look.backgroundDark : look.background)}
+          content={coverTheme || (isDark ? "#0d0d0f" : "#fdfcfb")}
           {...(coverTheme ? { "data-locked": "true" } : {})}
         />
         {/* Add-to-home-screen support: manifest (auto-linked by app/manifest.ts)
@@ -210,25 +185,24 @@ export default async function RootLayout({
             is where it has to live to follow the storefront's own icon. */}
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-title" content={look.name} />
+        <meta name="apple-mobile-web-app-title" content={site.name || "ADM.UIUX"} />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         {/* Launch images for an iOS home-screen install. iOS ignores the web
             manifest here, so without an exactly-matching startup image it shows
-            a blank white screen while the app boots. Rendered per storefront by
-            /api/splash — see lib/ios-splash.ts for why they aren't files. */}
+            a blank white screen while the app boots. */}
         {IOS_SPLASH_TARGETS.map((t) =>
           (["light", "dark"] as const).map((scheme) => (
             <link
               key={`${t.w}x${t.h}@${t.r}-${scheme}`}
               rel="apple-touch-startup-image"
               media={splashMedia(t, scheme)}
-              href={splashUrl(t, scheme, look.version)}
+              href={splashFile(t, scheme)}
             />
           )),
         )}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){var lightOnly=${lightOnly ? "true" : "false"};var t=localStorage.getItem('theme');if(!t){var m=document.cookie.match(/theme=([^;]+)/);if(m){t=m[1].trim();try{localStorage.setItem('theme',t);}catch(e){}}}t=t||'light';var dark=!lightOnly&&t==='dark';if(document.documentElement.classList.contains('dark')!==dark){document.documentElement.classList.toggle('dark',dark);}var mc=document.querySelector('meta[name="theme-color"]');if(mc&&!mc.hasAttribute('data-locked')){mc.setAttribute('content',dark?${JSON.stringify(look.backgroundDark)}:${JSON.stringify(look.background)});}})()`,
+            __html: `(function(){var lightOnly=${lightOnly ? "true" : "false"};var t=localStorage.getItem('theme');if(!t){var m=document.cookie.match(/theme=([^;]+)/);if(m){t=m[1].trim();try{localStorage.setItem('theme',t);}catch(e){}}}t=t||'light';var dark=!lightOnly&&t==='dark';if(document.documentElement.classList.contains('dark')!==dark){document.documentElement.classList.toggle('dark',dark);}var mc=document.querySelector('meta[name="theme-color"]');if(mc&&!mc.hasAttribute('data-locked')){mc.setAttribute('content',dark?'#0d0d0f':'#fdfcfb');}})()`,
           }}
         />
       </head>
@@ -246,16 +220,7 @@ export default async function RootLayout({
           id="site-palette"
           dangerouslySetInnerHTML={{
             __html:
-              // A storefront that has never picked one gets its TEMPLATE's palette,
-              // not the global default. `defaultPalette` used to be decoration —
-              // a hint drawn next to the template in the panel picker and read
-              // nowhere else — so a domain switched to a template designed around
-              // one palette still rendered in Forest until somebody also changed
-              // the dropdown underneath. An explicit pick still wins.
-              // Shape before colour: the skin only sets radius/depth/blur, so
-              // nothing below can be undone by it.
-              skinCss(site.skin) +
-              paletteCss(paletteFromKey(site.palette || template.defaultPalette)) +
+              paletteCss(paletteFromKey(site.palette)) +
               // The template's own page/card colours, after the palette so they
               // win. The panel re-asserts its own inside this one.
               (template.surfaces ? surfaceCss(template.surfaces) : ""),
@@ -265,17 +230,20 @@ export default async function RootLayout({
           data={{
             "@context": "https://schema.org",
             "@type": "Organization",
-            name: site.name || "Storefront",
+            name: site.name || "ADM.UIUX",
             url: origin,
             // Absolute, as schema.org requires. A site's own upload is already an
             // absolute Supabase URL; the fallback needs the origin prefixed.
-            logo: site.logo_url || site.icon_url || `${origin}${DEFAULT_ICON}`,
+            logo: site.logo_url || site.icon_url || `${origin}/logo-adm-100.jpg`,
+            email: "admin@admuiux.com",
+            founder: { "@type": "Person", name: "Adam Mudianto" },
           }}
         />
         <Suspense fallback={null}>
-          <DeferredScripts fullscreenHome={fullscreenHome} />
+          <DeferredScripts />
         </Suspense>
         <MarketingScripts />
+        {!fullscreenHome && <TawkChat />}
         <PwaRegister />
         <Suspense fallback={null}>
           <RouteProgress />
@@ -284,6 +252,8 @@ export default async function RootLayout({
         {/* Every client component under here can call useT(). The panel layout
             provides its own; nesting is harmless and keeps that one explicit. */}
         <LocaleProvider locale={locale}>{children}</LocaleProvider>
+        <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   );

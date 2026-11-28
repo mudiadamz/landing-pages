@@ -1,11 +1,8 @@
 import { redirect } from "next/navigation";
-import { deniedPath } from "@/lib/panel-view";
-import { PanelSiteFilter } from "@/components/panel-site-filter";
 import Link from "next/link";
-import { requireSiteAdmin } from "@/lib/actions/profiles";
+import { requireAdmin } from "@/lib/actions/profiles";
 import { listPages } from "@/lib/actions/pages";
 import { PanelPageHeader } from "@/components/panel-page-header";
-import { EmptyState } from "@/components/ui/empty-state";
 import { NewPageButton } from "./new-page-button";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
@@ -17,18 +14,13 @@ import { requestLocale } from "@/lib/i18n/request";
  * renders — a footer tagline has one place it can go. These are pages a person
  * invents: they get a URL, a title, and no code knows their names.
  */
-export async function generateMetadata() {
-  return { title: translator(await requestLocale())("panel.navPages") };
-}
-
 export default async function PagesIndex() {
   const t = translator(await requestLocale());
-  if (!(await requireSiteAdmin())) redirect(deniedPath("pages"));
+  if (!(await requireAdmin())) redirect("/panel");
   const pages = await listPages();
 
   return (
     <div className="space-y-6">
-      <PanelSiteFilter />
       <PanelPageHeader backHref="/panel" title={t("panel.navPages")} actions={<NewPageButton />} />
 
       <p className="text-sm text-[var(--muted)]">
@@ -36,7 +28,9 @@ export default async function PagesIndex() {
       </p>
 
       {pages.length === 0 ? (
-        <EmptyState title={t("panel.noPages")} action={<NewPageButton />} />
+        <p className="rounded-2xl bg-[var(--accent-subtle)] px-6 py-12 text-center text-sm text-[var(--muted)]">
+          {t("panel.noPages")}
+        </p>
       ) : (
         <ul className="space-y-2">
           {pages.map((p) => (

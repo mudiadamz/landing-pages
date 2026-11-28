@@ -5,35 +5,21 @@ import { t } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
 import { effectivePlan, resolvePlanLimits, withinLimit, PLANS } from "@/lib/plans";
 import { revalidatePath, updateTag, unstable_cache } from "next/cache";
-import { createAnonClient } from "@/lib/db/anon";
-import { createClient } from "@/lib/db/server";
-import { createAdminClient } from "@/lib/db/admin";
+import { createClient as createSupabaseJS } from "@supabase/supabase-js";
+import { createClient } from "@/lib/supabase/server";
 import { isValidSlug } from "@/lib/slug";
 import { sanitizeRichText } from "@/lib/html-sanitize";
-import { currentSite, editingSite } from "@/lib/site-resolve";
+import { currentSite } from "@/lib/site-resolve";
 import { panelScope } from "@/lib/site-scope";
-import {
-  PRODUCT_TYPES,
-  SERVICE_MODES,
-  type ProductType,
-  type ServiceMode,
-} from "@/lib/product-type";
 
 export type PreviewType = "html" | "pdf" | "link" | "epub" | "deliverable" | "excerpt";
 
-/** Per-type product fields. Which of them mean anything is decided by `product_type`. */
-export type ProductKindFields = {
-  product_type?: ProductType;
-  sku?: string | null;
-  /** null = stock not tracked, 0 = sold out. Physical goods only. */
-  stock?: number | null;
-  unit?: string | null;
-  service_duration_minutes?: number | null;
-  service_mode?: ServiceMode | null;
-  /** Shown to the buyer after paying ("dikirim H+1"), not a product description. */
-  fulfillment_note?: string | null;
-};
-
+function createAnonClient() {
+  return createSupabaseJS(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+  );
+}
 
 export type LandingPageCategory = {
   id: string;
@@ -71,7 +57,7 @@ export type LandingPageRow = {
   /** Optional overrides for the preview buy-now card (empty → derived default). */
   cta_label?: string | null;
   cta_note?: string | null;
-} & ProductKindFields;
+};
 
 export type LandingPagePublic = {
   id: string;
@@ -93,7 +79,6 @@ export type LandingPagePublic = {
   featured?: boolean;
   /** Scheduled release instant (ISO); in the future = "upcoming". */
   available_at?: string | null;
-  product_type?: ProductType;
 };
 
 export type LandingPageCheckout = {
@@ -132,7 +117,7 @@ export type LandingPageCheckout = {
   available_at?: string | null;
   /** Product owner — used to let the owner bypass the upcoming lock (preview). */
   user_id?: string;
-} & ProductKindFields;
+};
 
 /**
  * A storefront names ROOT categories; the products it carries are those plus everything
@@ -157,10 +142,10 @@ export async function expandNicheCategoryIds(
 }
 
 export async function getLandingPagesForUser() {
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
   if (!user) return [];
 
   // Scoped to the storefront the panel is managing. Products belong to CATEGORIES, not
@@ -170,9 +155,9 @@ export async function getLandingPagesForUser() {
   const { site } = await panelScope();
   const allowedCategories = await expandNicheCategoryIds(site.category_ids ?? []);
 
-  let query = db
+  let query = supabase
     .from("lp_landing_pages")
-    .select("id, title, slug, created_at, updated_at, price, price_discount, is_free, purchase_link, purchase_type, featured, published, category_id, zip_url, view_count, product_type, stock")
+    .select("id, title, slug, created_at, updated_at, price, price_discount, is_free, purchase_link, purchase_type, featured, published, category_id, zip_url, view_count")
     .eq("user_id", user.id)
     .order("updated_at", { ascending: false });
   if (allowedCategories) query = query.in("category_id", allowedCategories);
@@ -184,13 +169,13 @@ export async function getLandingPagesForUser() {
 }
 
 export async function getLandingPageById(id: string) {
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
   if (!user) return null;
 
-  const { data, error } = await db
+  const { data, error } = await supabase
     .from("lp_landing_pages")
     .select("*")
     .eq("id", id)
@@ -202,18 +187,15 @@ export async function getLandingPageById(id: string) {
 }
 
 export async function getLandingPageBySlug(slug: string) {
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
-  const site = await currentSite();
-  let q = db
+  } = await supabase.auth.getUser();
+  const { data, error } = await supabase
     .from("lp_landing_pages")
     .select("id, title, slug, html_content, preview_type, preview_url, preview_url_dark, preview_cut_percent, preview_purged_at, story_pdf_url, story_pdf_url_dark, story_epub_url, like_count, related_product_ids, next_product_id, available_at, thumbnail_url, published, user_id")
-    .eq("slug", slug);
-  // A slug resolves only within this storefront's business (Fase 2).
-  if (site.business_id) q = q.eq("business_id", site.business_id);
-  const { data, error } = await q.single();
+    .eq("slug", slug)
+    .single();
 
   if (error || !data) return null;
   // Hidden pages 404 for everyone except their owner (so the admin can preview).
@@ -246,18 +228,14 @@ export async function getLandingPageBySlug(slug: string) {
  * someone finishing a free part is the best moment to offer the complete set.
  */
 export async function getBundleContaining(productId: string) {
-  const db = await createClient();
-  const site = await currentSite();
-  let q = db
+  const supabase = await createClient();
+  const { data } = await supabase
     .from("lp_landing_pages")
     .select("id, title, slug, thumbnail_url, thumbnail_landscape_url, price, price_discount, is_free, bundle_product_ids, bundle_note, published")
     .contains("bundle_product_ids", [productId])
-    .eq("published", true);
-  // Business isolation (Fase 2): the upsell must come from THIS storefront's
-  // business. Without it, any business could advertise its own bundle on every
-  // other business's preview page just by listing their product id.
-  if (site.business_id) q = q.eq("business_id", site.business_id);
-  const { data } = await q.limit(1).maybeSingle();
+    .eq("published", true)
+    .limit(1)
+    .maybeSingle();
   if (!data) return null;
   return data as {
     id: string;
@@ -278,17 +256,12 @@ export async function getBundleContaining(productId: string) {
  * a preview. Readers who finish a part otherwise have nowhere to go.
  */
 export async function getNextInSeries(nextProductId: string) {
-  const db = await createClient();
-  const site = await currentSite();
-  let q = db
+  const supabase = await createClient();
+  const { data } = await supabase
     .from("lp_landing_pages")
     .select("id, title, slug, thumbnail_url, thumbnail_landscape_url, price, price_discount, is_free, published")
-    .eq("id", nextProductId);
-  // Business isolation (Fase 2), same as getProductsByIds: a "continue reading"
-  // link is a product card, and a product card from another business does not
-  // belong on this storefront.
-  if (site.business_id) q = q.eq("business_id", site.business_id);
-  const { data } = await q.maybeSingle();
+    .eq("id", nextProductId)
+    .maybeSingle();
   if (!data || data.published === false) return null;
   return data as {
     id: string;
@@ -313,10 +286,10 @@ export async function createLandingPage(
     throw new Error("Invalid slug: use only lowercase letters, numbers, and hyphens.");
   }
 
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
 
   /**
@@ -327,8 +300,8 @@ export async function createLandingPage(
    * lapsed would punish the buyer, not the seller.
    */
   const [{ data: profile }, { count }, overrides] = await Promise.all([
-    db.from("lp_profiles").select("plan, plan_expires_at").eq("id", user.id).maybeSingle(),
-    db.from("lp_landing_pages").select("id", { count: "exact", head: true }).eq("user_id", user.id),
+    supabase.from("lp_profiles").select("plan, plan_expires_at").eq("id", user.id).maybeSingle(),
+    supabase.from("lp_landing_pages").select("id", { count: "exact", head: true }).eq("user_id", user.id),
     getPlanLimits(),
   ]);
   const plan = effectivePlan(profile?.plan, profile?.plan_expires_at ?? null);
@@ -339,17 +312,13 @@ export async function createLandingPage(
     );
   }
 
-  const { data, error } = await db
+  const { data, error } = await supabase
     .from("lp_landing_pages")
     .insert({
       title,
       slug: normalizedSlug,
       html_content,
       user_id: user.id,
-      // The product belongs to the panel's business (Fase 2). Set explicitly
-      // rather than via a current_business() default, because a server action
-      // may not have resolved the site — the explicit value is race-proof.
-      business_id: (await editingSite()).business_id,
       category_id: category_id?.trim() || null,
       // Step 1 only creates a draft — the product stays hidden from public
       // listings until the seller explicitly publishes it (from the panel).
@@ -364,13 +333,13 @@ export async function createLandingPage(
 }
 
 export async function updateLandingPageHtml(id: string, html_content: string) {
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
 
-  const { error } = await db
+  const { error } = await supabase
     .from("lp_landing_pages")
     .update({ html_content })
     .eq("id", id)
@@ -398,10 +367,10 @@ export async function updateLandingPageSettings(
   },
   slug?: string,
 ) {
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
 
   const update: Record<string, unknown> = {};
@@ -430,7 +399,7 @@ export async function updateLandingPageSettings(
     throw new Error("Preview link membutuhkan URL.");
   }
 
-  const { error } = await db
+  const { error } = await supabase
     .from("lp_landing_pages")
     .update(update)
     .eq("id", id)
@@ -448,32 +417,20 @@ export async function updateLandingPageSettings(
   revalidatePath("/");
 }
 
-const getCachedCategories = unstable_cache(
-  async (businessId: string | null): Promise<LandingPageCategory[]> => {
-    const db = createAnonClient();
-    let query = db
+export const getCategories = unstable_cache(
+  async (): Promise<LandingPageCategory[]> => {
+    const supabase = createAnonClient();
+    const { data, error } = await supabase
       .from("lp_landing_page_categories")
       .select("id, name, slug, icon, parent_id")
       .order("sort_order", { ascending: true });
-    // Business isolation (null = unconfigured/fallback: no filter).
-    if (businessId) query = query.eq("business_id", businessId);
-    const { data, error } = await query;
+
     if (error) return [];
     return (data ?? []) as LandingPageCategory[];
   },
   ["categories"],
   { revalidate: 60, tags: ["categories"] },
 );
-
-/**
- * Categories for a storefront/panel. `businessId` (from currentSite/editingSite)
- * is part of the cache key + filter so each business sees only its own — passed
- * in, because a cached function cannot read the request (docs/plans/multi-business-saas.md).
- * Omitted = no filter (single-business / fallback), so existing behaviour holds.
- */
-export async function getCategories(businessId?: string | null): Promise<LandingPageCategory[]> {
-  return getCachedCategories(businessId ?? null);
-}
 
 export type HomepageSort = "newest" | "popular";
 
@@ -486,7 +443,7 @@ export async function getLandingPagesForHomepage(
   // unstable_cache refuses headers(), and the argument is what makes the cache key
   // differ per domain — without it one storefront would serve another's catalog.
   const site = await currentSite();
-  return getCachedHomepagePages(slug, sort, site.category_ids ?? [], site.business_id);
+  return getCachedHomepagePages(slug, sort, site.category_ids ?? []);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -528,14 +485,6 @@ type ListingArgs = {
   sort: HomepageSort;
   q: string;
   page: number;
-  /**
-   * Which business's catalog to show (docs/plans/multi-business-saas.md, Fase 2).
-   * Resolved from the storefront's site outside any cache and passed in — like
-   * categoryIds — so it is part of the cache key AND the query filter, which is
-   * what makes isolation cache-safe (the ambient-GUC approach was not). null =
-   * unconfigured/fallback: no filter, so a single-business deployment is unchanged.
-   */
-  businessId?: string | null;
 };
 
 /**
@@ -544,21 +493,18 @@ type ListingArgs = {
  * `count: "exact"` rather than counting a second time: the pager needs a total
  * and PostgREST returns it in the same round trip.
  */
-async function queryListing({ categoryIds, sort, q, page, businessId }: ListingArgs): Promise<HomepageListing> {
-  const db = createAnonClient();
+async function queryListing({ categoryIds, sort, q, page }: ListingArgs): Promise<HomepageListing> {
+  const supabase = createAnonClient();
   const from = (page - 1) * HOMEPAGE_PAGE_SIZE;
 
-  let query = db
+  let query = supabase
     .from("lp_landing_pages")
     .select(
-      "id, title, slug, price, price_discount, is_free, purchase_link, purchase_type, thumbnail_url, thumbnail_landscape_url, sold_count, rating, long_description, featured, available_at, product_type, landing_page_categories:lp_landing_page_categories(id, name, slug, icon, parent_id)",
+      "id, title, slug, price, price_discount, is_free, purchase_link, purchase_type, thumbnail_url, thumbnail_landscape_url, sold_count, rating, long_description, featured, available_at, landing_page_categories:lp_landing_page_categories(id, name, slug, icon, parent_id)",
       { count: "exact" },
     )
     .eq("published", true)
     .order("featured", { ascending: false });
-
-  // Business isolation: only this storefront's business. null = unconfigured.
-  if (businessId) query = query.eq("business_id", businessId);
 
   query =
     sort === "popular"
@@ -601,8 +547,8 @@ async function queryListing({ categoryIds, sort, q, page, businessId }: ListingA
  * category) is a small, known key space and is cached as before.
  */
 const getCachedListing = unstable_cache(
-  async (categoryIds: string[] | null, sort: HomepageSort, page: number, businessId: string | null) =>
-    queryListing({ categoryIds, sort, q: "", page, businessId }),
+  async (categoryIds: string[] | null, sort: HomepageSort, page: number) =>
+    queryListing({ categoryIds, sort, q: "", page }),
   ["homepage-listing"],
   { revalidate: 60, tags: ["categories", "homepage-pages"] },
 );
@@ -632,10 +578,10 @@ export async function getHomepageListing(opts: {
   }
 
   return q
-    ? queryListing({ categoryIds, sort, q, page, businessId: site.business_id })
-    : // categoryIds + businessId are part of the key: without them, two different
-      // chip selections — or two businesses — would share one cached page.
-      getCachedListing(categoryIds, sort, page, site.business_id);
+    ? queryListing({ categoryIds, sort, q, page })
+    : // categoryIds is part of the key (I2): without it, two different chip
+      // selections would share one cached page.
+      getCachedListing(categoryIds, sort, page);
 }
 
 /**
@@ -686,9 +632,8 @@ const getCachedHomepagePages = unstable_cache(
     slug: string,
     sort: HomepageSort,
     siteCategoryIds: string[],
-    businessId: string | null,
   ): Promise<LandingPagePublic[]> => {
-    const db = createAnonClient();
+    const supabase = createAnonClient();
 
     // Resolve the requested category slug to the set of category ids to include.
     // For a PARENT category, aggregate its own pages + all of its sub-categories'
@@ -724,18 +669,15 @@ const getCachedHomepagePages = unstable_cache(
       if (categoryIds.length === 0) return [];
     }
 
-    let query = db
+    let query = supabase
       .from("lp_landing_pages")
       .select(
-        "id, title, slug, price, price_discount, is_free, purchase_link, purchase_type, thumbnail_url, thumbnail_landscape_url, sold_count, rating, long_description, featured, available_at, product_type, landing_page_categories:lp_landing_page_categories(id, name, slug, icon, parent_id)",
+        "id, title, slug, price, price_discount, is_free, purchase_link, purchase_type, thumbnail_url, thumbnail_landscape_url, sold_count, rating, long_description, featured, available_at, landing_page_categories:lp_landing_page_categories(id, name, slug, icon, parent_id)",
       )
       // Pinned (featured) products always first, then the chosen sort:
       // "popular" = most sold, "newest" = most recently created.
       .eq("published", true)
       .order("featured", { ascending: false });
-
-    // Business isolation (null = unconfigured/fallback: no filter).
-    if (businessId) query = query.eq("business_id", businessId);
 
     query =
       sort === "popular"
@@ -763,17 +705,15 @@ const getCachedHomepagePages = unstable_cache(
 );
 
 export async function getLandingPageForCheckout(slug: string) {
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
-  const site = await currentSite();
-  let q = db
+  } = await supabase.auth.getUser();
+  const { data, error } = await supabase
     .from("lp_landing_pages")
-    .select("id, title, slug, price, price_discount, is_free, purchase_link, purchase_type, thumbnail_url, zip_url, story_pdf_url, story_epub_url, long_description, category_id, sold_count, rating, view_count, like_count, available_at, published, user_id, preview_label, cta_label, cta_note, cta_action, event_title, event_start, event_end, event_location, event_description, bundle_product_ids, bundle_note, related_product_ids, thumbnail_landscape_url, thumbnail_extra_urls, product_type, sku, stock, unit, service_duration_minutes, service_mode, fulfillment_note")
-    .eq("slug", slug);
-  if (site.business_id) q = q.eq("business_id", site.business_id);
-  const { data, error } = await q.single();
+    .select("id, title, slug, price, price_discount, is_free, purchase_link, purchase_type, thumbnail_url, zip_url, story_pdf_url, story_epub_url, long_description, category_id, sold_count, rating, view_count, like_count, available_at, published, user_id, preview_label, cta_label, cta_note, cta_action, event_title, event_start, event_end, event_location, event_description, bundle_product_ids, bundle_note, related_product_ids, thumbnail_landscape_url, thumbnail_extra_urls")
+    .eq("slug", slug)
+    .single();
 
   if (error || !data) return null;
   // Hidden pages can't be checked out by the public; the owner still can (preview).
@@ -791,8 +731,8 @@ export async function incrementLandingView(slug: string) {
   const clean = slug.trim();
   if (!clean) return;
   try {
-    const db = createAnonClient();
-    await db.rpc("lp_increment_view", { p_slug: clean });
+    const supabase = createAnonClient();
+    await supabase.rpc("lp_increment_view", { p_slug: clean });
   } catch {
     /* view counting is best-effort — never surface an error to the visitor */
   }
@@ -832,16 +772,13 @@ export async function getRelatedProducts(
     : current;
   const categoryIds = [parent.id, ...cats.filter((c) => c.parent_id === parent.id).map((c) => c.id)];
 
-  const db = createAnonClient();
-  const site = await currentSite();
-  let related = db
+  const supabase = createAnonClient();
+  const { data, error } = await supabase
     .from("lp_landing_pages")
     .select("id, title, slug, price, price_discount, is_free, thumbnail_url, thumbnail_landscape_url")
     .eq("published", true)
     .in("category_id", categoryIds)
-    .neq("id", currentId);
-  if (site.business_id) related = related.eq("business_id", site.business_id);
-  const { data, error } = await related
+    .neq("id", currentId)
     .order("featured", { ascending: false })
     .order("sold_count", { ascending: false, nullsFirst: false })
     .limit(limit);
@@ -860,81 +797,17 @@ export async function getProductsByIds(ids: string[]): Promise<RelatedProduct[]>
   const clean = (ids ?? []).filter((id) => typeof id === "string" && id.length > 0);
   if (clean.length === 0) return [];
 
-  const db = createAnonClient();
-  const site = await currentSite();
-  let query = db
+  const supabase = createAnonClient();
+  const { data, error } = await supabase
     .from("lp_landing_pages")
     .select("id, title, slug, price, price_discount, is_free, thumbnail_url")
     .eq("published", true)
     .in("id", clean);
-  if (site.business_id) query = query.eq("business_id", site.business_id);
-  const { data, error } = await query;
 
   if (error || !data) return [];
   // Preserve the seller's chosen order (the DB doesn't guarantee it).
   const byId = new Map((data as RelatedProduct[]).map((p) => [p.id, p]));
   return clean.map((id) => byId.get(id)).filter((p): p is RelatedProduct => !!p);
-}
-
-type ProductRefs = {
-  related_product_ids?: string[] | null;
-  next_product_id?: string | null;
-  bundle_product_ids?: string[] | null;
-};
-
-/**
- * Drop cross-product references that point outside the edited product's business.
- *
- * Not exported (a `"use server"` module may only export async functions, and this
- * is an internal helper). Uses the service-role client because it has to read
- * rows the caller cannot see — the gate is right here: the references are only
- * resolved for a product the caller actually owns.
- *
- * A null `business_id` means a single-business deployment (the Fase 2 fallback),
- * where there is nothing to scope to, so the ids pass through untouched. A field
- * the caller did not send, or explicitly cleared, stays that way.
- */
-async function scopeProductRefs(
-  productId: string,
-  userId: string,
-  refs: ProductRefs,
-): Promise<ProductRefs> {
-  const blank: ProductRefs = { related_product_ids: [], next_product_id: null, bundle_product_ids: [] };
-  const admin = createAdminClient();
-  const { data: self } = await admin
-    .from("lp_landing_pages")
-    .select("business_id, user_id")
-    .eq("id", productId)
-    .maybeSingle();
-  // Someone else's product: the UPDATE is scoped to user_id and will match zero
-  // rows, so the values never land — but resolving ids against a row the caller
-  // doesn't own would leak which ids exist. Refuse instead.
-  if (!self || self.user_id !== userId) return blank;
-
-  const businessId = (self.business_id as string | null) ?? null;
-  if (!businessId) return refs;
-
-  const candidates = [
-    ...(refs.related_product_ids ?? []),
-    ...(refs.bundle_product_ids ?? []),
-    ...(refs.next_product_id ? [refs.next_product_id] : []),
-  ].filter((v): v is string => typeof v === "string" && v.length > 0);
-  if (candidates.length === 0) return refs;
-
-  const { data } = await admin
-    .from("lp_landing_pages")
-    .select("id")
-    .in("id", [...new Set(candidates)])
-    .eq("business_id", businessId);
-  const ok = new Set((data ?? []).map((r) => r.id as string));
-
-  const keep = (list: string[] | null | undefined) =>
-    list == null ? list : list.filter((v) => ok.has(v));
-  return {
-    related_product_ids: keep(refs.related_product_ids),
-    bundle_product_ids: keep(refs.bundle_product_ids),
-    next_product_id: refs.next_product_id && ok.has(refs.next_product_id) ? refs.next_product_id : null,
-  };
 }
 
 export async function updateLandingPagePricing(
@@ -970,12 +843,12 @@ export async function updateLandingPagePricing(
     bundle_product_ids?: string[] | null;
     bundle_note?: string | null;
     available_at?: string | null;
-  } & ProductKindFields
+  }
 ) {
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
 
   // Descriptions are publisher-authored rich text — sanitize before storing.
@@ -985,54 +858,7 @@ export async function updateLandingPagePricing(
     payload.long_description = clean || null;
   }
 
-  // The kind of thing this is, and the fields that only that kind has.
-  //
-  // Checked here rather than left to the CHECK constraints so a hand-edited
-  // form field fails with a sentence instead of a 23514 nobody reads — the
-  // same reason preview_cut_percent is clamped above. The per-kind fields are
-  // NOT cleared when the kind changes: a seller who switches a product to
-  // "jasa" and back should find their stock still there, and product_type
-  // already decides what is read (lib/product-type.ts).
-  if (payload.product_type !== undefined) {
-    if (!PRODUCT_TYPES.includes(payload.product_type as ProductType)) {
-      throw new Error("Jenis produk tidak dikenal.");
-    }
-  }
-  if (payload.service_mode !== undefined && payload.service_mode !== null) {
-    if (!SERVICE_MODES.includes(payload.service_mode as ServiceMode)) {
-      throw new Error("Cara layanan diberikan tidak dikenal.");
-    }
-  }
-  if (payload.stock !== undefined && payload.stock !== null) {
-    const stock = Math.round(Number(payload.stock));
-    if (!Number.isFinite(stock) || stock < 0) throw new Error("Stok tidak boleh negatif.");
-    payload.stock = stock;
-  }
-  if (payload.service_duration_minutes !== undefined && payload.service_duration_minutes !== null) {
-    const mins = Math.round(Number(payload.service_duration_minutes));
-    if (!Number.isFinite(mins) || mins <= 0) throw new Error("Durasi layanan harus lebih dari 0 menit.");
-    payload.service_duration_minutes = mins;
-  }
-  for (const f of ["sku", "unit", "fulfillment_note"] as const) {
-    if (payload[f] !== undefined) payload[f] = payload[f]?.trim() || null;
-  }
-
-  // Cross-product references are ids the BROWSER sent. The picker only offers the
-  // seller's own products, but a picker is not a control: without this, a crafted
-  // request could point related/next/bundle at another business's catalog — and
-  // bundle_product_ids is the dangerous one, because grantBundleItems turns a
-  // listed id into a real purchase row for the buyer.
-  const refFields = ["related_product_ids", "next_product_id", "bundle_product_ids"] as const;
-  if (refFields.some((f) => f in payload)) {
-    const scoped = await scopeProductRefs(id, user.id, {
-      related_product_ids: payload.related_product_ids,
-      next_product_id: payload.next_product_id,
-      bundle_product_ids: payload.bundle_product_ids,
-    });
-    for (const f of refFields) if (f in payload) Object.assign(payload, { [f]: scoped[f] });
-  }
-
-  const { error } = await db
+  const { error } = await supabase
     .from("lp_landing_pages")
     .update(payload)
     .eq("id", id)
@@ -1047,13 +873,13 @@ export async function updateLandingPagePricing(
 
 /** Pin/unpin a product so it sorts to the front of public listings. */
 export async function setLandingPageFeatured(id: string, featured: boolean) {
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
 
-  const { error } = await db
+  const { error } = await supabase
     .from("lp_landing_pages")
     .update({ featured })
     .eq("id", id)
@@ -1070,13 +896,13 @@ export async function setLandingPageFeatured(id: string, featured: boolean) {
  * non-owners on /preview/[slug] and /checkout/[slug] (the owner can still preview).
  */
 export async function setLandingPagePublished(id: string, published: boolean) {
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
 
-  const { data, error } = await db
+  const { data, error } = await supabase
     .from("lp_landing_pages")
     .update({ published })
     .eq("id", id)
@@ -1095,13 +921,13 @@ export async function setLandingPagePublished(id: string, published: boolean) {
 }
 
 export async function deleteLandingPage(id: string) {
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
 
-  const { error } = await db
+  const { error } = await supabase
     .from("lp_landing_pages")
     .delete()
     .eq("id", id)

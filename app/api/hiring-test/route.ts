@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
-import { createAdminClient } from "@/lib/db/admin";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getHiringContent } from "@/lib/actions/site-settings";
 
 const CV_BUCKET = "hiring-cv";
@@ -24,12 +24,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Ukuran CV melebihi 5 MB." }, { status: 400 });
   }
 
-  // Upload CV to storage (hiring-cv, service only)
-  const db = createAdminClient();
+  // Upload CV to Supabase Storage
+  const supabase = createAdminClient();
   const safeName = name.replace(/[^a-zA-Z0-9]/g, "_");
   const storagePath = `${Date.now()}_${safeName}.pdf`;
 
-  const { error: uploadError } = await db.storage
+  const { error: uploadError } = await supabase.storage
     .from(CV_BUCKET)
     .upload(storagePath, cvFile, {
       contentType: "application/pdf",
@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
   }
 
   // Generate a signed URL valid for 30 days
-  const { data: signedData } = await db.storage
+  const { data: signedData } = await supabase.storage
     .from(CV_BUCKET)
     .createSignedUrl(storagePath, 60 * 60 * 24 * 30);
 
@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
   const adminHtml = `
     <div style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto">
       <h2 style="margin-bottom:4px">Hasil Tes Pelamar</h2>
-      <p style="color:#666;margin-top:0">Storefront</p>
+      <p style="color:#666;margin-top:0">ADM.UIUX</p>
       <p><strong>Nama:</strong> ${name}<br><strong>Email:</strong> ${email}</p>
       <p style="font-size:32px;font-weight:700;color:${scoreColor};margin:8px 0">${score} / ${total}</p>
       ${cvSection}
@@ -96,19 +96,19 @@ export async function POST(request: NextRequest) {
         ${detailRows}
       </table>
       <hr style="margin-top:24px">
-      <p style="color:#666;font-size:12px">Storefront — Produk & Layanan</p>
+      <p style="color:#666;font-size:12px">ADM.UIUX — Landing Page & Digital Assets</p>
     </div>
   `;
 
   const applicantHtml = `
     <div style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto">
       <h2 style="margin-bottom:4px">Lamaran Terkirim</h2>
-      <p style="color:#666;margin-top:0">Storefront</p>
+      <p style="color:#666;margin-top:0">ADM.UIUX</p>
       <p>Halo <strong>${name}</strong>,</p>
       <p>Terima kasih sudah mengisi tes dan mengirimkan CV kamu untuk posisi <strong>Landing Page Creator</strong>.</p>
       <p>Lamaran kamu sudah kami terima. Tim kami akan me-review dan menghubungi kamu jika sesuai.</p>
       <hr style="margin-top:24px">
-      <p style="color:#666;font-size:12px">Storefront — Produk & Layanan</p>
+      <p style="color:#666;font-size:12px">ADM.UIUX — Landing Page & Digital Assets</p>
     </div>
   `;
 
@@ -121,12 +121,12 @@ export async function POST(request: NextRequest) {
       resend.emails.send({
         from,
         to: email,
-        subject: "Lamaran Terkirim — Landing Page Creator | Storefront",
+        subject: "Lamaran Terkirim — Landing Page Creator | ADM.UIUX",
         html: applicantHtml,
       }),
       resend.emails.send({
         from,
-        to: "admin@example.com",
+        to: "admin@admuiux.com",
         subject: `Hasil Tes Pelamar — ${name} (${score}/${total})`,
         html: adminHtml,
       }),

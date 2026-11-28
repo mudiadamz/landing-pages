@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
-import { createClient } from "@/lib/db/server";
+import { createClient } from "@/lib/supabase/server";
 import { currentSite } from "@/lib/site-resolve";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { requestLocale } from "@/lib/i18n/request";
@@ -9,8 +9,8 @@ import { t } from "@/lib/i18n";
 /**
  * A colophon, not a sitemap.
  *
- * The shared footer ends with a hardcoded "© Storefront", which is simply wrong on a
- * storefront that isn't Storefront — this one uses the site's own name. It also drops
+ * The shared footer ends with a hardcoded "© ADM.UIUX", which is simply wrong on a
+ * storefront that isn't ADM.UIUX — this one uses the site's own name. It also drops
  * the social row and the Hiring link: both belong to the parent brand, not to a
  * niche shop, and Hiring in particular is an odd thing to advertise on a bookshelf.
  *
@@ -18,14 +18,14 @@ import { t } from "@/lib/i18n";
  * on every domain.
  */
 export async function PustakaFooter() {
-  const [site, db, locale] = await Promise.all([
+  const [site, supabase, locale] = await Promise.all([
     currentSite(),
     createClient(),
     requestLocale(),
   ]);
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
 
   const links: [string, string][] = [
     ["/", "Beranda"],

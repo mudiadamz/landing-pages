@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { createClient } from "@/lib/db/server";
+import { createClient } from "@/lib/supabase/server";
 import { getCategories } from "@/lib/actions/landing-pages";
 import { currentSite } from "@/lib/site-resolve";
 import { TemplateCategoriesView } from "@/lib/templates/chrome";
@@ -19,11 +19,11 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /** Data loader; the storefront's template decides how the sections look. */
 export default async function CategoriesPage() {
-  const db = await createClient();
-  const site = await currentSite();
-  const [{ data: { user } }, categories] = await Promise.all([
-    db.auth.getUser(),
-    getCategories(site.business_id),
+  const supabase = await createClient();
+  const [{ data: { user } }, site, categories] = await Promise.all([
+    supabase.auth.getUser(),
+    currentSite(),
+    getCategories(),
   ]);
 
   return (

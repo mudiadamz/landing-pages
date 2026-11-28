@@ -1,10 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { editingSite } from "@/lib/site-resolve";
-import { canSellOnSite } from "@/lib/site-membership";
-import { createAdminClient } from "@/lib/db/admin";
-import { requireFeature, getProfile, currentSiteStanding } from "./profiles";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { requireFeature, getProfile } from "./profiles";
 
 export type Stats = {
   totalLandingPages: number;
@@ -18,6 +16,7 @@ export type CustomerRow = {
   id: string;
   full_name: string | null;
   email: string | null;
+  role: string;
   /** Everything they own, revoked included — this is their buying history. */
   purchase_count: number;
   /** How many of those an admin has since taken access to. */
@@ -29,23 +28,19 @@ export async function getStats(): Promise<Stats | null> {
   const isAdmin = await requireFeature("stats");
   if (!isAdmin) return null;
 
-  const db = createAdminClient();
+  const supabase = createAdminClient();
 
   const [pagesRes, purchasesRes, revokedRes, buyersRes] = await Promise.all([
-    db.from("lp_landing_pages").select("id", { count: "exact", head: true }),
-    db.from("lp_purchases").select("id", { count: "exact", head: true }),
-    db
+    supabase.from("lp_landing_pages").select("id", { count: "exact", head: true }),
+    supabase.from("lp_purchases").select("id", { count: "exact", head: true }),
+    supabase
       .from("lp_purchases")
       .select("id", { count: "exact", head: true })
       .not("revoked_at", "is", null),
-    db.from("lp_purchases").select("user_id"),
+    supabase.from("lp_purchases").select("user_id"),
   ]);
 
-  // Deleted accounts leave their purchases behind with a NULL user_id. Counting
-  // those would report every deleted buyer as one shared customer.
-  const uniqueBuyers = new Set(
-    (buyersRes.data ?? []).map((r) => r.user_id).filter((id): id is string => !!id),
-  );
+  const uniqueBuyers = new Set((buyersRes.data ?? []).map((r) => r.user_id));
 
   return {
     totalLandingPages: pagesRes.count ?? 0,
@@ -59,10 +54,10 @@ export async function getCustomers(): Promise<CustomerRow[]> {
   const isAdmin = await requireFeature("stats");
   if (!isAdmin) return [];
 
-  const db = createAdminClient();
+  const supabase = createAdminClient();
 
   // Service role, so revoked rows are included — the point is to surface them.
-  const { data: purchases } = await db
+  const { data: purchases } = await supabase
     .from("lp_purchases")
     .select("user_id, purchased_at, revoked_at")
     .order("purchased_at", { ascending: false });
@@ -74,22 +69,15 @@ export async function getCustomers(): Promise<CustomerRow[]> {
   const lastPurchaseMap = new Map<string, string>();
 
   purchases.forEach((p) => {
-    // A sale whose buyer was deleted has no customer row to show — it still
-    // counts as revenue in getStats, but this list is people.
-    if (!p.user_id) return;
     countMap.set(p.user_id, (countMap.get(p.user_id) ?? 0) + 1);
     if (p.revoked_at) revokedMap.set(p.user_id, (revokedMap.get(p.user_id) ?? 0) + 1);
     if (!lastPurchaseMap.has(p.user_id)) lastPurchaseMap.set(p.user_id, p.purchased_at);
   });
 
   const buyerIds = [...countMap.keys()];
-  // lp_profiles, not lp_site_members: names and emails live on the person,
-  // and lp_site_members has none of these columns. The wrong table used to
-  // make this query fail — silently, since the error is not read — and every
-  // customer rendered nameless.
-  const { data: profiles } = await db
+  const { data: profiles } = await supabase
     .from("lp_profiles")
-    .select("id, full_name, email")
+    .select("id, full_name, email, role")
     .in("id", buyerIds);
 
   const profileMap = new Map((profiles ?? []).map((p) => [p.id, p]));
@@ -100,6 +88,7 @@ export async function getCustomers(): Promise<CustomerRow[]> {
       id: uid,
       full_name: p?.full_name ?? null,
       email: p?.email ?? null,
+      role: p?.role ?? "customer",
       purchase_count: countMap.get(uid) ?? 0,
       revoked_count: revokedMap.get(uid) ?? 0,
       last_purchase_at: lastPurchaseMap.get(uid) ?? null,
@@ -115,7 +104,7 @@ export type ProductStatRow = {
   /** Of `sold`, how many have had access revoked. */
   revoked: number;
 };
-export type MyProductStats = {
+export type PublisherStats = {
   totalProducts: number;
   totalSales: number;
   totalRevenue: number;
@@ -126,7 +115,7 @@ export type MyProductStats = {
 
 /**
  * Sales stats scoped to the current seller's OWN products (by user_id). Used by
- * the seller's own stats view. Reads via the service-role client because a seller
+ * the publisher stats view. Reads via the service-role client because a seller
  * isn't the buyer on lp_purchases, so RLS would hide their products' sales.
  *
  * `sold` and `revenue` deliberately COUNT revoked rows: revoking is an access
@@ -135,14 +124,12 @@ export type MyProductStats = {
  * revoked share is reported alongside and surfaced in red, the same way the
  * site-wide purchases card does it.
  */
-export async function getMyProductStats(): Promise<MyProductStats | null> {
+export async function getMyProductStats(): Promise<PublisherStats | null> {
   const profile = await getProfile();
-  // Platform & anggota business; angkanya selalu produk miliknya sendiri.
-  const standing = await currentSiteStanding();
-  if (!profile || !canSellOnSite(standing)) return null;
+  if (!profile || (profile.role !== "admin" && profile.role !== "publisher")) return null;
 
-  const db = createAdminClient();
-  const { data: pages } = await db
+  const supabase = createAdminClient();
+  const { data: pages } = await supabase
     .from("lp_landing_pages")
     .select("id, title")
     .eq("user_id", profile.id);
@@ -151,7 +138,7 @@ export async function getMyProductStats(): Promise<MyProductStats | null> {
 
   const agg = new Map<string, { sold: number; revenue: number; revoked: number }>();
   if (ids.length) {
-    const { data: purchases } = await db
+    const { data: purchases } = await supabase
       .from("lp_purchases")
       .select("landing_page_id, amount, revoked_at")
       .in("landing_page_id", ids);
@@ -180,13 +167,155 @@ export async function getMyProductStats(): Promise<MyProductStats | null> {
   };
 }
 
-/*
- * The publisher review desk used to live here: pending applications, approve,
- * reject, and the KTP/selfie cleanup that went with a rejection.
+export type PublisherApplication = {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  publisher_applied_at: string | null;
+  /** Legal name to compare against the KTP photo. Admin-facing only. */
+  real_name: string | null;
+  /** The public store name the applicant chose. */
+  display_name: string | null;
+  /** Current residential address. Admin-facing only. */
+  address: string | null;
+  bank_name: string | null;
+  bank_holder: string | null;
+  /** Payout account. Admin-facing only. */
+  bank_account: string | null;
+  /** When the publisher terms were accepted; null for pre-terms applications. */
+  terms_accepted_at: string | null;
+  /** Short-lived signed URLs for the identity photos; null if never submitted. */
+  ktp_url: string | null;
+  selfie_url: string | null;
+};
+
+/** How long a KYC photo link stays valid — long enough to review, not to keep. */
+const KYC_URL_TTL_SECONDS = 10 * 60;
+
+/**
+ * Pending publisher applications, oldest first — for the admin review screen.
  *
- * Gone with the four-role rework. Nobody is promoted to seller on a storefront
- * any more — they register a Business, which has its own KYC and approval queue
- * at /panel/platform. The identity photos and the `publisher-kyc` bucket went
- * with it: holding a stranger's ID for a flow that no longer exists is personal
- * data kept for no reason.
+ * The identity photos live in a private bucket with no storage policies at all,
+ * so they are reachable only through signed URLs minted here, behind the same
+ * admin check as the rest of the row. Applications submitted before the KYC
+ * step existed simply have no photos.
  */
+export async function getPublisherApplications(): Promise<PublisherApplication[]> {
+  const isAdmin = await requireFeature("users");
+  if (!isAdmin) return [];
+
+  const supabase = createAdminClient();
+  const { data, error } = await supabase
+    .from("lp_profiles")
+    .select("id, full_name, email, publisher_applied_at, publisher_ktp_path, publisher_selfie_path, publisher_real_name, publisher_display_name, publisher_address, publisher_bank_name, publisher_bank_holder, publisher_bank_account, publisher_terms_accepted_at")
+    .eq("publisher_status", "pending")
+    .order("publisher_applied_at", { ascending: true });
+
+  if (error) return [];
+
+  const sign = async (path: string | null) => {
+    if (!path) return null;
+    const { data: signed } = await supabase.storage
+      .from("publisher-kyc")
+      .createSignedUrl(path, KYC_URL_TTL_SECONDS);
+    return signed?.signedUrl ?? null;
+  };
+
+  return Promise.all(
+    (data ?? []).map(async (r) => ({
+      id: r.id,
+      full_name: r.full_name ?? null,
+      email: r.email ?? null,
+      publisher_applied_at: r.publisher_applied_at ?? null,
+      real_name: r.publisher_real_name ?? null,
+      address: r.publisher_address ?? null,
+      display_name: r.publisher_display_name ?? null,
+      bank_name: r.publisher_bank_name ?? null,
+      bank_holder: r.publisher_bank_holder ?? null,
+      bank_account: r.publisher_bank_account ?? null,
+      terms_accepted_at: r.publisher_terms_accepted_at ?? null,
+      ktp_url: await sign(r.publisher_ktp_path ?? null),
+      selfie_url: await sign(r.publisher_selfie_path ?? null),
+    })),
+  );
+}
+
+/** Approve an application: promote the user to publisher. */
+export async function approvePublisher(userId: string): Promise<{ ok: boolean; error?: string }> {
+  const isAdmin = await requireFeature("users");
+  if (!isAdmin) return { ok: false, error: "Akses ditolak." };
+  if (!userId) return { ok: false, error: "User tidak valid." };
+
+  const supabase = createAdminClient();
+  const { error } = await supabase
+    .from("lp_profiles")
+    .update({
+      role: "publisher",
+      publisher_status: "approved",
+      publisher_reviewed_at: new Date().toISOString(),
+      publisher_reviewed_by: (await getProfile())?.id ?? null,
+      publisher_reject_note: null,
+    })
+    .eq("id", userId)
+    .eq("publisher_status", "pending");
+
+  if (error) {
+    console.error("approvePublisher error:", error);
+    return { ok: false, error: "Gagal menyetujui." };
+  }
+  revalidatePath("/panel/users");
+  return { ok: true };
+}
+
+/** Reject an application: keep the user a customer, mark as rejected. */
+export async function rejectPublisher(
+  userId: string,
+  note?: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const isAdmin = await requireFeature("users");
+  if (!isAdmin) return { ok: false, error: "Akses ditolak." };
+  if (!userId) return { ok: false, error: "User tidak valid." };
+
+  const supabase = createAdminClient();
+  const reviewer = await getProfile();
+
+  const { data: row, error } = await supabase
+    .from("lp_profiles")
+    .update({
+      publisher_status: "rejected",
+      publisher_reviewed_at: new Date().toISOString(),
+      publisher_reviewed_by: reviewer?.id ?? null,
+      publisher_reject_note: note?.trim().slice(0, 500) || null,
+    })
+    .eq("id", userId)
+    .eq("publisher_status", "pending")
+    .select("publisher_ktp_path, publisher_selfie_path")
+    .maybeSingle();
+
+  if (error) {
+    console.error("rejectPublisher error:", error);
+    return { ok: false, error: "Gagal menolak." };
+  }
+
+  // Drop the ID photos on rejection. They were collected to answer one question,
+  // that question has been answered, and keeping a stranger's KTP on a decision
+  // that went against them is a liability with no upside — a re-application
+  // takes fresh photos anyway. Approvals keep theirs as the record of the check.
+  const paths = [row?.publisher_ktp_path, row?.publisher_selfie_path].filter(
+    Boolean,
+  ) as string[];
+  if (paths.length) {
+    const { error: rmErr } = await supabase.storage.from("publisher-kyc").remove(paths);
+    if (rmErr) console.error("rejectPublisher photo cleanup error:", rmErr);
+    else {
+      await supabase
+        .from("lp_profiles")
+        .update({ publisher_ktp_path: null, publisher_selfie_path: null })
+        .eq("id", userId);
+    }
+  }
+
+  revalidatePath("/panel/users");
+  revalidatePath("/panel/profile");
+  return { ok: true };
+}

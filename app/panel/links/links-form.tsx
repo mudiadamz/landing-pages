@@ -15,7 +15,7 @@ const EMPTY: OtherLink = { label: "", url: "", note: "" };
  * each is three short fields, and a table on a phone would be the horizontal
  * scroll this panel spent a session getting rid of.
  */
-export function LinksForm({ initial, siteId }: { initial: OtherLink[]; siteId: string }) {
+export function LinksForm({ initial }: { initial: OtherLink[] }) {
   const t = useT();
   const [rows, setRows] = useState<OtherLink[]>(initial.length ? initial : [EMPTY]);
   const [saving, setSaving] = useState(false);
@@ -49,7 +49,7 @@ export function LinksForm({ initial, siteId }: { initial: OtherLink[]; siteId: s
     setSaving(true);
     setError(null);
     setStatus(null);
-    const res = await updateOtherLinks(rows, siteId);
+    const res = await updateOtherLinks(rows);
     setSaving(false);
     if (res.ok) {
       setStatus(t("common.saved"));
@@ -66,7 +66,7 @@ export function LinksForm({ initial, siteId }: { initial: OtherLink[]; siteId: s
   }
 
   const input =
-    "w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--ring)]";
+    "w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--ring)]";
 
   return (
     <div className="space-y-4">

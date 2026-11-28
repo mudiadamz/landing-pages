@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { translator } from "@/lib/i18n";
 import type { Metadata } from "next";
-import { createClient } from "@/lib/db/server";
+import { createClient } from "@/lib/supabase/server";
 import { getLandingPagesForHomepage, getCategories, type HomepageSort } from "@/lib/actions/landing-pages";
 import { getPublicReviews, getReviewCounts } from "@/lib/actions/reviews";
 import { currentSite } from "@/lib/site-resolve";
@@ -15,7 +15,7 @@ type Props = {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const categories = await getCategories((await currentSite()).business_id);
+  const categories = await getCategories();
   const cat = categories.find((c) => c.slug === slug);
   if (!cat) return { title: translator(await requestLocale())("home.categoryNotFound") };
   // Brand comes from the layout title template, per domain.
@@ -32,15 +32,15 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const sp = await searchParams;
   const sortParam = Array.isArray(sp.sort) ? sp.sort[0] : sp.sort;
   const sort: HomepageSort = sortParam === "popular" ? "popular" : "newest";
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
 
-  const site = await currentSite();
-  const [pages, categories, reviews, reviewCounts, locale] = await Promise.all([
+  const [site, pages, categories, reviews, reviewCounts, locale] = await Promise.all([
+    currentSite(),
     getLandingPagesForHomepage(slug, sort),
-    getCategories(site.business_id),
+    getCategories(),
     getPublicReviews(),
     getReviewCounts(),
     requestLocale(),

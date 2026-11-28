@@ -18,7 +18,7 @@ import { useT } from "@/lib/i18n/client";
  * Clearing a field removes that icon from the site — which is the only way a
  * storefront without a TikTok stops showing one.
  */
-export function SocialForm({ initial, siteId }: { initial: SocialUrls; siteId: string }) {
+export function SocialForm({ initial }: { initial: SocialUrls }) {
   const t = useT();
   const [urls, setUrls] = useState<SocialUrls>(initial);
   const [saving, setSaving] = useState(false);
@@ -29,7 +29,7 @@ export function SocialForm({ initial, siteId }: { initial: SocialUrls; siteId: s
     setSaving(true);
     setError(null);
     setStatus(null);
-    const res = await updateSocialUrls(urls, siteId);
+    const res = await updateSocialUrls(urls);
     setSaving(false);
     if (res.ok) setStatus(t("common.saved"));
     else setError(res.error ?? t("common.failed"));
@@ -58,7 +58,7 @@ export function SocialForm({ initial, siteId }: { initial: SocialUrls; siteId: s
             placeholder={`https://…  (kosongkan untuk sembunyikan ${name})`}
             inputMode="url"
             maxLength={500}
-            className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
           />
         </div>
       ))}

@@ -2,21 +2,28 @@
 
 import { revalidatePath, revalidateTag, updateTag } from "next/cache";
 import { cookies } from "next/headers";
-import { createClient } from "@/lib/db/server";
+import { createClient } from "@/lib/supabase/server";
 import {
   PANEL_SITE_COOKIE,
   PANEL_SITE_COOKIE_MAX_AGE,
   PANEL_SITE_COOKIE_PATH,
 } from "@/lib/panel-site";
-import { canSellOnCurrentSite, requireAdmin } from "./profiles";
+import { requireAdmin } from "./profiles";
 import { normalizeHost, listSites, type Site } from "@/lib/site-resolve";
 import { resolveTemplate } from "@/lib/templates/registry";
 import { paletteFromKey } from "@/lib/palette";
-import { normalizeSkin } from "@/lib/skin";
 import { normalizeLocale } from "@/lib/i18n";
-import { createAdminClient } from "@/lib/db/admin";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { brandMaxBytes, iconShapeError, readPngSize, sniffBrandImage } from "@/lib/site-brand";
 import { readWebpHeader } from "@/lib/webp";
+import {
+  addVercelDomain,
+  getVercelDomain,
+  verifyVercelDomain,
+  removeVercelDomain,
+  vercelConfigured,
+  type VercelDomainState,
+} from "@/lib/vercel-domains";
 
 // Site is deliberately NOT re-exported here. Every export of a "use server"
 // module is compiled into a callable server action, and a type re-export becomes
@@ -26,8 +33,8 @@ import { readWebpHeader } from "@/lib/webp";
 /**
  * The two halves of a site row, deliberately kept apart.
  *
- * They are different jobs with different risks. Changing the HOST means DNS and
- * the TLS gate that reads this row — get it wrong and the storefront is
+ * They are different jobs with different risks. Changing the HOST means DNS, a
+ * Vercel domain and a Supabase redirect URL — get it wrong and the storefront is
  * unreachable, or silently serves the canonical site forever. Changing the NAME or
  * the palette is copy and styling: reversible, frequent, and nobody has to touch
  * an external dashboard.
@@ -48,8 +55,6 @@ export type SiteProfileInput = {
   categoryIds: string[];
   template: string;
   palette: string;
-  /** Visual style key (lib/skin.ts). Unknown values fall back to the default. */
-  skin: string;
   /** UI language for this storefront. Anything unknown falls back to Indonesian. */
   locale: string;
   /** Public URLs from uploadSiteBrandImage. Empty string clears back to the default. */
@@ -146,9 +151,7 @@ export async function selectPanelSite(siteId: string): Promise<{ ok: boolean; er
 export async function uploadSiteBrandImage(
   form: FormData,
 ): Promise<{ ok: boolean; url?: string; error?: string }> {
-  // Same gate as the branding screen this uploads for. A logo picker that the
-  // people who may edit the shop name cannot use is half a screen.
-  if (!(await canSellOnCurrentSite())) return { ok: false, error: "Akses ditolak." };
+  if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
 
   const kind = form.get("kind") === "icon" ? "icon" : "logo";
   const file = form.get("file");
@@ -196,21 +199,60 @@ export async function uploadSiteBrandImage(
   return { ok: true, url: data.publicUrl };
 }
 
+/** Whether the panel can add domains to Vercel itself, or must tell you to. */
+export async function isVercelConfigured(): Promise<boolean> {
+  if (!(await requireAdmin())) return false;
+  return vercelConfigured();
+}
+
+export type VercelStatus =
+  | { kind: "not-configured" }
+  | { kind: "ok"; state: VercelDomainState }
+  | { kind: "error"; error: string };
+
+async function toStatus(
+  run: () => Promise<
+    { ok: true; state: VercelDomainState } | { ok: false; error: string; code?: string }
+  >,
+): Promise<VercelStatus> {
+  const res = await run();
+  if (res.ok) return { kind: "ok", state: res.state };
+  if (res.code === "not-configured") return { kind: "not-configured" };
+  return { kind: "error", error: res.error };
+}
+
+/** Read a domain's state on the Vercel project. */
+export async function getDomainStatus(host: string): Promise<VercelStatus> {
+  if (!(await requireAdmin())) return { kind: "error", error: "Akses ditolak." };
+  return toStatus(() => getVercelDomain(host));
+}
+
+/** Add (or re-add) the domain to the Vercel project. */
+export async function attachDomainToVercel(host: string): Promise<VercelStatus> {
+  if (!(await requireAdmin())) return { kind: "error", error: "Akses ditolak." };
+  const status = await toStatus(() => addVercelDomain(host));
+  revalidatePath("/panel/sites");
+  return status;
+}
+
 /**
- * Sejak repo ini pindah dari Vercel ke Docker + Caddy, panel tidak lagi
- * "mendaftarkan" domain ke mana pun.
- *
- * Yang dulu ada di sini — tambah/hapus/verifikasi domain lewat API Vercel —
- * hilang bersama layanannya. Penggantinya bukan API lain: Caddy menerbitkan
- * sertifikat sendiri saat permintaan pertama untuk sebuah domain datang, dan
- * yang menentukan boleh-tidaknya adalah baris di `lp_sites` ini juga (lihat
- * app/api/tls-check). Jadi menyimpan barisnya DAN mengarahkan DNS-nya memang
- * sudah seluruh prosedurnya.
- *
- * Satu hal yang benar-benar hilang: tombol "cek status verifikasi". Vercel
- * punya jawabannya karena dia yang memegang domainnya; sekarang jawabannya ada
- * di DNS, dan `dig` lebih jujur daripada tombol yang menebak.
+ * Detach from the Vercel project. Explicit only — deleteSite never does this,
+ * because a domain that is being re-pointed should keep serving.
  */
+export async function detachDomainFromVercel(host: string): Promise<VercelStatus> {
+  if (!(await requireAdmin())) return { kind: "error", error: "Akses ditolak." };
+  const status = await toStatus(() => removeVercelDomain(host));
+  revalidatePath("/panel/sites");
+  return status;
+}
+
+/** Re-check the DNS challenge once the record has been added at the registrar. */
+export async function recheckDomainVerification(host: string): Promise<VercelStatus> {
+  if (!(await requireAdmin())) return { kind: "error", error: "Akses ditolak." };
+  const status = await toStatus(() => verifyVercelDomain(host));
+  revalidatePath("/panel/sites");
+  return status;
+}
 
 /**
  * Everything that invalidates when a site's identity, niche or template changes.
@@ -238,7 +280,7 @@ function bustSiteCaches() {
 
 export async function createSite(
   input: SiteCreateInput,
-): Promise<{ ok: boolean; id?: string; error?: string }> {
+): Promise<{ ok: boolean; id?: string; error?: string; vercel?: VercelStatus }> {
   if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
 
   const host = cleanHost(input.host);
@@ -246,11 +288,11 @@ export async function createSite(
   if (err) return { ok: false, error: err };
   if (!input.name.trim()) return { ok: false, error: "Nama situs tidak boleh kosong." };
 
-  const db = await createClient();
+  const supabase = await createClient();
   // Host and name only. Everything else takes its column default, and the admin is
   // sent to /panel/branding to choose it — a new domain is unreachable for as long
   // as DNS takes anyway, so there is nothing gained by demanding its palette first.
-  const { data, error } = await db
+  const { data, error } = await supabase
     .from("lp_sites")
     .insert({
       host,
@@ -271,10 +313,11 @@ export async function createSite(
   }
   bustSiteCaches();
 
-  // Tidak ada langkah kedua. Barisnya ada = domainnya sah; Caddy menanyakan
-  // baris ini lewat /api/tls-check sebelum menerbitkan sertifikat, jadi sisanya
-  // tinggal mengarahkan DNS.
-  return { ok: true, id: data?.id };
+  // Then hand it to Vercel, if a token is configured. Deliberately AFTER the row
+  // exists and never fatal: a Vercel failure must not throw away the site the admin
+  // just described, and the panel shows the reason plus a retry button.
+  const vercel = await toStatus(() => addVercelDomain(host));
+  return { ok: true, id: data?.id, vercel };
 }
 
 /**
@@ -294,8 +337,8 @@ export async function updateSiteDomain(
   const err = hostError(host);
   if (err) return { ok: false, error: err };
 
-  const db = await createClient();
-  const { data: row } = await db
+  const supabase = await createClient();
+  const { data: row } = await supabase
     .from("lp_sites")
     .select("host, is_canonical")
     .eq("id", id)
@@ -311,7 +354,7 @@ export async function updateSiteDomain(
     };
   }
 
-  const { error } = await db
+  const { error } = await supabase
     .from("lp_sites")
     .update({ host, active: input.active, updated_at: new Date().toISOString() })
     .eq("id", id);
@@ -337,20 +380,11 @@ export async function updateSiteProfile(
   id: string,
   input: SiteProfileInput,
 ): Promise<{ ok: boolean; error?: string }> {
-  /**
-   * The SAME gate as the screen that calls it (/panel/branding), asked of the
-   * site being written rather than the one being viewed.
-   *
-   * It was `requireAdmin()` while the page was `requireSiteAdmin()` — so a
-   * business could open the screen, fill it in, press save and be refused. That
-   * is the failure docs/architecture.md warns about: a screen whose gate is
-   * looser than its action fails for exactly the people it was built for.
-   */
-  if (!(await canSellOnCurrentSite(id))) return { ok: false, error: "Akses ditolak." };
+  if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
   if (!input.name.trim()) return { ok: false, error: "Nama situs tidak boleh kosong." };
 
-  const db = await createClient();
-  const { error } = await db
+  const supabase = await createClient();
+  const { error } = await supabase
     .from("lp_sites")
     .update({
       name: input.name.trim(),
@@ -359,7 +393,6 @@ export async function updateSiteProfile(
       category_ids: input.categoryIds,
       template: resolveTemplate(input.template).key,
       palette: paletteFromKey(input.palette).preset,
-      skin: normalizeSkin(input.skin),
       locale: normalizeLocale(input.locale),
       logo_url: input.logoUrl?.trim() || null,
       icon_url: input.iconUrl?.trim() || null,
@@ -384,8 +417,8 @@ export async function updateSiteProfile(
 export async function deleteSite(id: string): Promise<{ ok: boolean; error?: string }> {
   if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
 
-  const db = await createClient();
-  const { data: row } = await db
+  const supabase = await createClient();
+  const { data: row } = await supabase
     .from("lp_sites")
     .select("is_canonical")
     .eq("id", id)
@@ -397,7 +430,7 @@ export async function deleteSite(id: string): Promise<{ ok: boolean; error?: str
     };
   }
 
-  const { error } = await db.from("lp_sites").delete().eq("id", id);
+  const { error } = await supabase.from("lp_sites").delete().eq("id", id);
   if (error) {
     console.error("deleteSite error:", error);
     return { ok: false, error: "Gagal menghapus." };

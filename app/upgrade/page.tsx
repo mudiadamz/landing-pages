@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { createClient } from "@/lib/db/server";
-import { getPlanLimits, getPlanMeta, getPlanPrices } from "@/lib/actions/site-settings";
+import { createClient } from "@/lib/supabase/server";
+import { getPlanLimits, getPlanPrices } from "@/lib/actions/site-settings";
 import { TemplateHeader, TemplateFooter } from "@/lib/templates/chrome";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
-import { effectivePlan, resolveAllPlanLimits, resolvePlanMeta, visiblePlanKeys } from "@/lib/plans";
+import { effectivePlan, resolveAllPlanLimits } from "@/lib/plans";
 import { UpgradeView } from "./upgrade-view";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -30,7 +29,7 @@ export default async function UpgradePage({
 }: {
   searchParams: Promise<{ order?: string }>;
 }) {
-  const [db, locale, prices, overrides, meta, params] = await Promise.all([
+  const [supabase, locale, prices, overrides, params] = await Promise.all([
     createClient(),
     requestLocale(),
     getPlanPrices(),
@@ -38,19 +37,11 @@ export default async function UpgradePage({
     // a pricing page that advertises numbers the chat route does not honour is
     // worse than no pricing page.
     getPlanLimits(),
-    getPlanMeta(),
     searchParams,
   ]);
-
-  // The master switch, enforced as a MISSING PAGE rather than an empty one. A
-  // storefront that does not sell tiers should not have a pricing URL that
-  // renders a heading and nothing under it — and /upgrade is linked from the
-  // chat, so "no tiers here" has to be the route's answer, not the table's.
-  const shown = visiblePlanKeys(meta);
-  if (!shown.length) notFound();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
 
   let plan = effectivePlan("free", null);
   let expiresAt: string | null = null;
@@ -58,12 +49,12 @@ export default async function UpgradePage({
 
   if (user) {
     const [{ data: profile }, { data: order }] = await Promise.all([
-      db.from("lp_profiles").select("plan, plan_expires_at").eq("id", user.id).maybeSingle(),
+      supabase.from("lp_profiles").select("plan, plan_expires_at").eq("id", user.id).maybeSingle(),
       // Only the order they just came back from, and only while it is unsettled.
       // The callback is server-to-server and may still be in flight when the
       // browser lands here — the same race /checkout/[slug]/done handles.
       params.order
-        ? db
+        ? supabase
             .from("lp_plan_orders")
             .select("status")
             .eq("id", params.order)
@@ -84,10 +75,6 @@ export default async function UpgradePage({
           plan={plan}
           expiresAt={expiresAt}
           prices={prices}
-          // Resolved here, in the order they are sold: the client component
-          // renders what it is handed rather than filtering a global list, so a
-          // hidden tier cannot reach the browser at all.
-          tiers={shown.map((key) => ({ key, ...resolvePlanMeta(key, meta) }))}
           limits={resolveAllPlanLimits(overrides)}
           signedIn={!!user}
           pending={pending}

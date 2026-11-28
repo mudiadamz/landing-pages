@@ -2,46 +2,24 @@
 
 import { unstable_cache, updateTag, revalidateTag, revalidatePath } from "next/cache";
 import { DEFAULT_SOCIAL_URLS, normalizeSocialUrls, type SocialUrls } from "@/lib/social";
-import { createAnonClient } from "@/lib/db/anon";
-import { createClient } from "@/lib/db/server";
-import { requireFeature, requireAdmin, requireSiteAdmin } from "./profiles";
+import { createClient as createSupabaseJS } from "@supabase/supabase-js";
+import { createClient } from "@/lib/supabase/server";
+import { requireFeature, requireAdmin } from "./profiles";
 import { normalizeRolePermissions, type RolePermissions } from "@/lib/role-permissions";
 import { DEFAULT_HERO, normalizeHero, type HeroConfig } from "@/lib/hero-config";
-import {
-  parseCustomJs,
-  serializeCustomJs,
-  withNewCustomJs,
-  type CustomJsRecord,
-} from "@/lib/custom-js";
 import { DEFAULT_CONTENT, normalizeContent, type SiteContent } from "@/lib/content-config";
-import {
-  normalizeLegal,
-  resolveLegal,
-  type LegalContent,
-  type LegalDocument,
-} from "@/lib/legal-config";
+import { DEFAULT_LEGAL, normalizeLegal, type LegalContent } from "@/lib/legal-config";
 import { DEFAULT_HIRING, normalizeHiring, type HiringContent } from "@/lib/hiring-config";
-import {
-  normalizeTracking,
-  normalizeGtmId,
-  normalizeTawkPropertyId,
-  normalizeTawkWidgetId,
-  parseTawkEmbed,
-  tawkEnabled,
-  type TrackingConfig,
-} from "@/lib/tracking-config";
+import { normalizeTracking, normalizeGtmId, type TrackingConfig } from "@/lib/tracking-config";
 import { DEFAULT_PALETTE, normalizePalette, type PaletteConfig } from "@/lib/palette";
 import {
-  DEFAULT_PLAN_META,
   DEFAULT_PLAN_PRICES,
-  normalizePlanMeta,
   normalizePlanPrices,
   normalizePlanLimitsOverrides,
   type PlanLimitsOverrides,
-  type PlanMeta,
   type PlanPrices,
 } from "@/lib/plans";
-import { createAdminClient } from "@/lib/db/admin";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   DEFAULT_POPUP,
   normalizePopup,
@@ -49,9 +27,7 @@ import {
   type PopupBanner,
 } from "@/lib/popup-config";
 import { POPUP_MAX_BYTES, readWebpHeader } from "@/lib/webp";
-import { DEFAULT_SKIN, normalizeSkin } from "@/lib/skin";
-import { canonicalSiteId, currentSite, currentSiteId, editingSite } from "@/lib/site-resolve";
-import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n";
+import { canonicalSiteId, currentSiteId } from "@/lib/site-resolve";
 import { sanitizePageHtml } from "@/lib/page-html";
 
 const CUSTOM_JS_KEY = "custom_js";
@@ -66,28 +42,24 @@ const OTHER_LINKS_KEY = "other_links";
 const SOCIAL_KEY = "social_links";
 const PLAN_PRICES_KEY = "plan_prices";
 const PLAN_LIMITS_KEY = "plan_limits";
-const PLAN_META_KEY = "plan_meta";
 
 /* Role-based feature access (edited at /panel/roles). The cached reader lives in
  * lib/actions/profiles.ts (getRolePermissions); this is the admin-only writer. */
 export async function updateRolePermissions(
   perms: RolePermissions,
-  siteId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  // Per-situs sejak fase 6: admin sebuah situs mengatur delegasi DI SITUS ITU.
-  // Komentar lama di sini menyebut "not per-site, panel hanya di domain kanonik"
-  // — itu benar sampai ada admin situs, dan komentar yang salah lebih buruk
-  // daripada tidak ada.
-  const target = siteId ?? (await editingSite()).id;
-  if (!(await requireSiteAdmin(target))) return { ok: false, error: "Akses ditolak." };
+  const isAdmin = await requireAdmin();
+  if (!isAdmin) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizeRolePermissions(perms);
-  const db = await createClient();
-  const { error } = await db
+  const supabase = await createClient();
+  // Not per-site: who may do what is a property of the panel, which only the
+  // canonical domain serves.
+  const { error } = await supabase
     .from("lp_site_settings")
     .upsert(
       {
-        site_id: target,
+        site_id: await canonicalSiteId(),
         key: ROLE_PERMS_KEY,
         value: JSON.stringify(clean),
         updated_at: new Date().toISOString(),
@@ -111,8 +83,11 @@ export async function updateRolePermissions(
 const readHero = unstable_cache(
   async (siteId: string): Promise<HeroConfig> => {
     try {
-      const db = createAnonClient();
-      const { data } = await db
+      const supabase = createSupabaseJS(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      );
+      const { data } = await supabase
         .from("lp_site_settings")
         .select("value")
         .eq("site_id", siteId)
@@ -140,8 +115,8 @@ export async function updateHero(
   if (!isAdmin) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizeHero(config);
-  const db = await createClient();
-  const { error } = await db
+  const supabase = await createClient();
+  const { error } = await supabase
     .from("lp_site_settings")
     .upsert(
       {
@@ -169,8 +144,11 @@ export async function updateHero(
 const readSiteContent = unstable_cache(
   async (siteId: string): Promise<SiteContent> => {
     try {
-      const db = createAnonClient();
-      const { data } = await db
+      const supabase = createSupabaseJS(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      );
+      const { data } = await supabase
         .from("lp_site_settings")
         .select("value")
         .eq("site_id", siteId)
@@ -198,8 +176,8 @@ export async function updateSiteContent(
   if (!isAdmin) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizeContent(content);
-  const db = await createClient();
-  const { error } = await db
+  const supabase = await createClient();
+  const { error } = await supabase
     .from("lp_site_settings")
     .upsert(
       {
@@ -236,58 +214,30 @@ export async function updateSiteContent(
  */
 
 const readLegalContent = unstable_cache(
-  async (siteId: string, siteLocale: Locale): Promise<LegalContent> => {
+  async (siteId: string): Promise<LegalContent> => {
     try {
-      const db = createAnonClient();
-      const { data } = await db
+      const supabase = createSupabaseJS(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      );
+      const { data } = await supabase
         .from("lp_site_settings")
         .select("value")
         .eq("site_id", siteId)
         .eq("key", LEGAL_KEY)
         .maybeSingle();
-      // `siteLocale` is an ARGUMENT, not read in here: it is where legacy flat
-      // copy lands when normalizeLegal migrates it, and a cached function
-      // cannot resolve the request (docs/architecture.md, I1). It is also part
-      // of the cache key, which is what stops one storefront's migration
-      // deciding another's language.
-      if (!data?.value) return normalizeLegal(null, siteLocale);
-      return normalizeLegal(JSON.parse(data.value as string), siteLocale);
+      if (!data?.value) return DEFAULT_LEGAL;
+      return normalizeLegal(JSON.parse(data.value as string));
     } catch {
-      return normalizeLegal(null, siteLocale);
+      return DEFAULT_LEGAL;
     }
   },
   ["legal-content"],
   { revalidate: 120, tags: ["legal-content"] },
 );
 
-/**
- * Every language this storefront has written its policies in. For the panel.
- *
- * The site's own language is resolved here, outside the cache, and passed down
- * — it decides where legacy flat copy lands when normalizeLegal migrates it.
- * For a call about some OTHER site (the panel scope switcher) the current row
- * cannot answer, so it falls back to the app default rather than guessing.
- */
-export async function getLegalContentAll(siteId?: string): Promise<LegalContent> {
-  const site = await currentSite();
-  const id = siteId ?? site.id;
-  return readLegalContent(id, id === site.id ? site.locale : DEFAULT_LOCALE);
-}
-
-/**
- * The legal document to SHOW, in the language being read.
- *
- * Returns which language it turned out to be, because a storefront that has not
- * translated its policy yet still has to show something — and a reader agreeing
- * to terms deserves to know when what they are reading is a fallback.
- */
-export async function getLegalDocument(
-  locale?: Locale,
-  siteId?: string,
-): Promise<{ doc: LegalDocument; usedLocale: Locale; isFallback: boolean }> {
-  const site = await currentSite();
-  const content = await readLegalContent(siteId ?? site.id, site.locale);
-  return resolveLegal(content, locale ?? site.locale, site.locale);
+export async function getLegalContent(siteId?: string): Promise<LegalContent> {
+  return readLegalContent(siteId ?? (await currentSiteId()));
 }
 
 export async function updateLegalContent(
@@ -297,46 +247,21 @@ export async function updateLegalContent(
   const allowed = await requireFeature("legal");
   if (!allowed) return { ok: false, error: "Akses ditolak." };
 
-  const site = await currentSite();
-  const now = new Date().toISOString();
+  // Sanitised here rather than in the form: the action is the only way in, and
+  // an admin pasting a tracking pixel into a privacy policy is exactly the
+  // stored mistake lib/page-html exists to catch.
+  const clean = normalizeLegal({
+    ...content,
+    privacy: { ...content.privacy, body: sanitizePageHtml(content.privacy?.body ?? "") },
+    terms: { ...content.terms, body: sanitizePageHtml(content.terms?.body ?? "") },
+    refund: { ...content.refund, body: sanitizePageHtml(content.refund?.body ?? "") },
+    // Stamped on write, so "Terakhir diperbarui" is the date of the last edit
+    // rather than the date the reader happens to be looking.
+    updatedAt: new Date().toISOString(),
+  });
 
-  /**
-   * Sanitised here rather than in the form: the action is the only way in, and
-   * an admin pasting a tracking pixel into a privacy policy is exactly the
-   * stored mistake lib/page-html exists to catch.
-   *
-   * The timestamp is PER LANGUAGE, and only the languages that changed are
-   * restamped. One date across all of them would have an untouched Indonesian
-   * policy claim it was revised on the day someone fixed a typo in the English
-   * one — and "Terakhir diperbarui" is the line a reader uses to decide whether
-   * the terms they agreed to are the ones on screen.
-   */
-  const previous = await readLegalContent(siteId ?? site.id, site.locale);
-  const locales: LegalContent["locales"] = {};
-  for (const [loc, doc] of Object.entries(content.locales ?? {})) {
-    if (!doc) continue;
-    const key = loc as Locale;
-    const cleaned = {
-      ...doc,
-      privacy: { ...doc.privacy, body: sanitizePageHtml(doc.privacy?.body ?? "") },
-      terms: { ...doc.terms, body: sanitizePageHtml(doc.terms?.body ?? "") },
-      refund: { ...doc.refund, body: sanitizePageHtml(doc.refund?.body ?? "") },
-    };
-    const before = previous.locales[key];
-    const changed =
-      !before ||
-      (["privacy", "terms", "refund"] as const).some(
-        (k) =>
-          before[k].title !== cleaned[k].title ||
-          before[k].description !== cleaned[k].description ||
-          before[k].body !== cleaned[k].body,
-      );
-    locales[key] = { ...cleaned, updatedAt: changed ? now : before?.updatedAt ?? null };
-  }
-  const clean = normalizeLegal({ locales }, site.locale);
-
-  const db = await createClient();
-  const { error } = await db.from("lp_site_settings").upsert(
+  const supabase = await createClient();
+  const { error } = await supabase.from("lp_site_settings").upsert(
     {
       site_id: siteId ?? (await currentSiteId()),
       key: LEGAL_KEY,
@@ -360,8 +285,11 @@ export async function updateLegalContent(
 const readHiringContent = unstable_cache(
   async (siteId: string): Promise<HiringContent> => {
     try {
-      const db = createAnonClient();
-      const { data } = await db
+      const supabase = createSupabaseJS(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      );
+      const { data } = await supabase
         .from("lp_site_settings")
         .select("value")
         .eq("site_id", siteId)
@@ -389,8 +317,8 @@ export async function updateHiringContent(
   if (!allowed) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizeHiring(content);
-  const db = await createClient();
-  const { error } = await db.from("lp_site_settings").upsert(
+  const supabase = await createClient();
+  const { error } = await supabase.from("lp_site_settings").upsert(
     {
       site_id: siteId ?? (await currentSiteId()),
       key: HIRING_KEY,
@@ -453,8 +381,11 @@ function normalizeOtherLinks(raw: unknown): OtherLink[] {
 const readOtherLinks = unstable_cache(
   async (siteId: string): Promise<OtherLink[]> => {
     try {
-      const db = createAnonClient();
-      const { data } = await db
+      const supabase = createSupabaseJS(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      );
+      const { data } = await supabase
         .from("lp_site_settings")
         .select("value")
         .eq("site_id", siteId)
@@ -478,13 +409,11 @@ export async function updateOtherLinks(
   links: OtherLink[],
   siteId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  // Situs yang dikirim pemanggil, bukan yang sedang dilihat: siteId datang dari
-  // klien, jadi gate-nya harus menjaga situs ITU (fase 3).
-  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
+  if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizeOtherLinks(links);
-  const db = await createClient();
-  const { error } = await db.from("lp_site_settings").upsert(
+  const supabase = await createClient();
+  const { error } = await supabase.from("lp_site_settings").upsert(
     {
       site_id: siteId ?? (await currentSiteId()),
       key: OTHER_LINKS_KEY,
@@ -525,8 +454,11 @@ export async function updateOtherLinks(
 const readSocialUrls = unstable_cache(
   async (siteId: string): Promise<SocialUrls> => {
     try {
-      const db = createAnonClient();
-      const { data } = await db
+      const supabase = createSupabaseJS(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      );
+      const { data } = await supabase
         .from("lp_site_settings")
         .select("value")
         .eq("site_id", siteId)
@@ -550,13 +482,11 @@ export async function updateSocialUrls(
   urls: SocialUrls,
   siteId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  // Situs yang dikirim pemanggil, bukan yang sedang dilihat: siteId datang dari
-  // klien, jadi gate-nya harus menjaga situs ITU (fase 3).
-  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
+  if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizeSocialUrls(urls);
-  const db = await createClient();
-  const { error } = await db.from("lp_site_settings").upsert(
+  const supabase = await createClient();
+  const { error } = await supabase.from("lp_site_settings").upsert(
     {
       site_id: siteId ?? (await currentSiteId()),
       key: SOCIAL_KEY,
@@ -578,16 +508,17 @@ export async function updateSocialUrls(
 const readCustomJs = unstable_cache(
   async (siteId: string): Promise<string> => {
     try {
-      const db = createAnonClient();
-      const { data } = await db
+      const supabase = createSupabaseJS(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      );
+      const { data } = await supabase
         .from("lp_site_settings")
         .select("value")
         .eq("site_id", siteId)
         .eq("key", CUSTOM_JS_KEY)
         .maybeSingle();
-      // Public site gets the ACTIVE script only; the version record (if any) is
-      // unwrapped here so nothing downstream needs to know about history.
-      return parseCustomJs(data?.value as string | null).script;
+      return (data?.value as string) ?? "";
     } catch {
       return "";
     }
@@ -600,20 +531,6 @@ export async function getCustomJs(siteId?: string): Promise<string> {
   return readCustomJs(siteId ?? (await currentSiteId()));
 }
 
-/** Panel-only: the active script plus its version history. Uncached (edited rarely,
- *  and the editor must always see the latest). Gated like the feature it edits. */
-export async function getCustomJsRecord(siteId?: string): Promise<CustomJsRecord> {
-  if (!(await requireFeature("custom-js"))) return { script: "", history: [] };
-  const db = await createClient();
-  const { data } = await db
-    .from("lp_site_settings")
-    .select("value")
-    .eq("site_id", siteId ?? (await currentSiteId()))
-    .eq("key", CUSTOM_JS_KEY)
-    .maybeSingle();
-  return parseCustomJs(data?.value as string | null);
-}
-
 export async function updateCustomJs(
   script: string,
   siteId?: string,
@@ -621,22 +538,12 @@ export async function updateCustomJs(
   const isAdmin = await requireFeature("custom-js");
   if (!isAdmin) return { ok: false, error: "Akses ditolak." };
 
-  const db = await createClient();
-  const id = siteId ?? (await currentSiteId());
-  // Read the current record so the outgoing script is kept in history.
-  const { data: existing } = await db
-    .from("lp_site_settings")
-    .select("value")
-    .eq("site_id", id)
-    .eq("key", CUSTOM_JS_KEY)
-    .maybeSingle();
-  const record = withNewCustomJs(parseCustomJs(existing?.value as string | null), script);
-
-  const { error } = await db.from("lp_site_settings").upsert(
+  const supabase = await createClient();
+  const { error } = await supabase.from("lp_site_settings").upsert(
     {
-      site_id: id,
+      site_id: siteId ?? (await currentSiteId()),
       key: CUSTOM_JS_KEY,
-      value: serializeCustomJs(record),
+      value: script.trim(),
       updated_at: new Date().toISOString(),
     },
     { onConflict: "site_id,key" },
@@ -649,53 +556,34 @@ export async function updateCustomJs(
   return { ok: true };
 }
 
-/* Tracking tags: Google Tag Manager + the Tawk.to live chat. Stored as JSON under
- * key "tracking"; each id falls back to its env var when nothing is saved, so it
- * can be configured either in the panel or in the build's env. See
- * lib/tracking-config.ts. */
+/* Tracking tags (Google Tag Manager). Stored as JSON under key "tracking";
+ * falls back to the NEXT_PUBLIC_GTM_ID env var when nothing is saved so the id
+ * can be configured either in the panel or in Vercel. See lib/tracking-config.ts. */
 
 const readTracking = unstable_cache(
   async (siteId: string): Promise<TrackingConfig> => {
-    const fromEnv = envTracking();
+    const envFallback = normalizeGtmId(process.env.NEXT_PUBLIC_GTM_ID);
     try {
-      const db = createAnonClient();
-      const { data } = await db
+      const supabase = createSupabaseJS(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      );
+      const { data } = await supabase
         .from("lp_site_settings")
         .select("value")
         .eq("site_id", siteId)
         .eq("key", TRACKING_KEY)
         .maybeSingle();
-      if (!data?.value) return fromEnv;
+      if (!data?.value) return { gtmId: envFallback };
       const cfg = normalizeTracking(JSON.parse(data.value as string));
-      return {
-        gtmId: cfg.gtmId || fromEnv.gtmId,
-        // The chat falls back as a PAIR. Taking the saved property id and the
-        // env widget id would build an embed URL that belongs to neither.
-        ...(tawkEnabled(cfg)
-          ? { tawkPropertyId: cfg.tawkPropertyId, tawkWidgetId: cfg.tawkWidgetId }
-          : { tawkPropertyId: fromEnv.tawkPropertyId, tawkWidgetId: fromEnv.tawkWidgetId }),
-      };
+      return { gtmId: cfg.gtmId || envFallback };
     } catch {
-      return fromEnv;
+      return { gtmId: envFallback };
     }
   },
   ["tracking-config"],
   { revalidate: 120, tags: ["tracking-config"] },
 );
-
-/**
- * What the environment says, when the database says nothing.
- *
- * NOT exported: this module is "use server", so everything it exports has to be
- * an async function (see docs/architecture.md I5).
- */
-function envTracking(): TrackingConfig {
-  return normalizeTracking({
-    gtmId: process.env.NEXT_PUBLIC_GTM_ID,
-    tawkPropertyId: process.env.NEXT_PUBLIC_TAWK_PROPERTY_ID,
-    tawkWidgetId: process.env.NEXT_PUBLIC_TAWK_WIDGET_ID,
-  });
-}
 
 /** Per-site: a niche storefront usually wants its own GTM container. */
 export async function getTracking(siteId?: string): Promise<TrackingConfig> {
@@ -706,9 +594,8 @@ export async function updateTracking(
   config: TrackingConfig,
   siteId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  // Situs yang dikirim pemanggil, bukan yang sedang dilihat: siteId datang dari
-  // klien, jadi gate-nya harus menjaga situs ITU (fase 3).
-  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
+  const isAdmin = await requireAdmin();
+  if (!isAdmin) return { ok: false, error: "Akses ditolak." };
 
   // Reject a non-empty id that doesn't look like a GTM container.
   const gtmId = normalizeGtmId(config.gtmId);
@@ -716,28 +603,9 @@ export async function updateTracking(
     return { ok: false, error: "ID GTM tidak valid. Format: GTM-XXXXXXX." };
   }
 
-  // One field, two ids: the admin may paste either the embed URL from Tawk's
-  // snippet or the property id on its own.
-  const pasted = config.tawkPropertyId?.trim() ?? "";
-  const fromUrl = parseTawkEmbed(pasted);
-  const tawkPropertyId = fromUrl ? fromUrl.propertyId : normalizeTawkPropertyId(pasted);
-  const tawkWidgetId = fromUrl
-    ? fromUrl.widgetId
-    : normalizeTawkWidgetId(config.tawkWidgetId);
-
-  if (pasted && !tawkPropertyId) {
-    return {
-      ok: false,
-      error: "Property ID Tawk tidak valid — 24 karakter hex, atau tempel URL embed-nya.",
-    };
-  }
-  if (tawkPropertyId && !tawkWidgetId) {
-    return { ok: false, error: "Widget ID Tawk wajib diisi juga." };
-  }
-
-  const clean = normalizeTracking({ gtmId, tawkPropertyId, tawkWidgetId });
-  const db = await createClient();
-  const { error } = await db
+  const clean = normalizeTracking({ gtmId });
+  const supabase = await createClient();
+  const { error } = await supabase
     .from("lp_site_settings")
     .upsert(
       {
@@ -768,8 +636,11 @@ export async function updateTracking(
 const readPanelPalette = unstable_cache(
   async (siteId: string): Promise<PaletteConfig> => {
     try {
-      const db = createAnonClient();
-      const { data } = await db
+      const supabase = createSupabaseJS(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      );
+      const { data } = await supabase
         .from("lp_site_settings")
         .select("value")
         .eq("site_id", siteId)
@@ -790,64 +661,6 @@ export async function getPanelPalette(): Promise<PaletteConfig> {
   return readPanelPalette(await canonicalSiteId());
 }
 
-/* Panel visual style (edited at /panel/appearance, stored under "panel_skin").
- *
- * Its OWN setting, not the canonical site's `skin`: the panel is a workspace and
- * the storefront is a shopfront, and a business that wants a flat storefront has
- * said nothing about what it wants to stare at all day. Same reason the panel
- * palette is separate. */
-
-const SKIN_KEY = "panel_skin";
-
-const readPanelSkin = unstable_cache(
-  async (siteId: string): Promise<string> => {
-    try {
-      const db = createAnonClient();
-      const { data } = await db
-        .from("lp_site_settings")
-        .select("value")
-        .eq("site_id", siteId)
-        .eq("key", SKIN_KEY)
-        .maybeSingle();
-      return normalizeSkin(data?.value);
-    } catch {
-      // A style is decoration; never let it take the panel down with it.
-      return DEFAULT_SKIN;
-    }
-  },
-  ["panel-skin"],
-  { revalidate: 300, tags: ["panel-skin"] },
-);
-
-export async function getPanelSkin(): Promise<string> {
-  return readPanelSkin(await canonicalSiteId());
-}
-
-export async function updatePanelSkin(key: string): Promise<{ ok: boolean; error?: string }> {
-  if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
-
-  const db = await createClient();
-  const { error } = await db
-    .from("lp_site_settings")
-    .upsert(
-      {
-        site_id: await canonicalSiteId(),
-        key: SKIN_KEY,
-        value: normalizeSkin(key),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "site_id,key" },
-    );
-  if (error) {
-    console.error("updatePanelSkin error:", error);
-    return { ok: false, error: "Gagal menyimpan." };
-  }
-  updateTag("panel-skin");
-  // The style is injected by the panel LAYOUT, so the whole shell has to redraw.
-  revalidatePath("/panel", "layout");
-  return { ok: true };
-}
-
 export async function updatePanelPalette(
   config: PaletteConfig,
 ): Promise<{ ok: boolean; error?: string }> {
@@ -855,8 +668,8 @@ export async function updatePanelPalette(
   if (!isAdmin) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizePalette(config);
-  const db = await createClient();
-  const { error } = await db
+  const supabase = await createClient();
+  const { error } = await supabase
     .from("lp_site_settings")
     .upsert(
       {
@@ -882,7 +695,7 @@ export async function updatePanelPalette(
 const readPopupBanner = unstable_cache(
   async (siteId: string): Promise<PopupBanner> => {
     try {
-      // Anon client built directly, NOT lib/db/server's createClient: that
+      // Anon client built directly, NOT lib/supabase/server's createClient: that
       // one reads cookies(), and Next refuses dynamic data sources inside
       // unstable_cache. It throws, the catch below turns it into DEFAULT_POPUP,
       // and DEFAULT_POPUP is `enabled: false` — so the banner was silently off
@@ -890,8 +703,11 @@ const readPopupBanner = unstable_cache(
       // file already does it this way; this one was written later and copied the
       // wrong neighbour. The config is public site settings, so there is no
       // session to carry anyway.
-      const db = createAnonClient();
-      const { data } = await db
+      const supabase = createSupabaseJS(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      );
+      const { data } = await supabase
         .from("lp_site_settings")
         .select("value")
         .eq("site_id", siteId)
@@ -918,13 +734,11 @@ export async function updatePopupBanner(
   config: PopupBanner,
   siteId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  // Situs yang dikirim pemanggil, bukan yang sedang dilihat: siteId datang dari
-  // klien, jadi gate-nya harus menjaga situs ITU (fase 3).
-  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
+  if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizePopup(config);
-  const db = await createClient();
-  const { error } = await db
+  const supabase = await createClient();
+  const { error } = await supabase
     .from("lp_site_settings")
     .upsert(
       {
@@ -1035,8 +849,11 @@ export async function subscribePopupEmail(
 const readPlanPrices = unstable_cache(
   async (siteId: string): Promise<PlanPrices> => {
     try {
-      const db = createAnonClient();
-      const { data } = await db
+      const supabase = createSupabaseJS(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      );
+      const { data } = await supabase
         .from("lp_site_settings")
         .select("value")
         .eq("site_id", siteId)
@@ -1062,13 +879,11 @@ export async function updatePlanPrices(
   prices: PlanPrices,
   siteId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  // Situs yang dikirim pemanggil, bukan yang sedang dilihat: siteId datang dari
-  // klien, jadi gate-nya harus menjaga situs ITU (fase 3).
-  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
+  if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizePlanPrices(prices);
-  const db = await createClient();
-  const { error } = await db.from("lp_site_settings").upsert(
+  const supabase = await createClient();
+  const { error } = await supabase.from("lp_site_settings").upsert(
     {
       site_id: siteId ?? (await currentSiteId()),
       key: PLAN_PRICES_KEY,
@@ -1107,8 +922,11 @@ export async function updatePlanPrices(
 const readPlanLimits = unstable_cache(
   async (siteId: string): Promise<PlanLimitsOverrides> => {
     try {
-      const db = createAnonClient();
-      const { data } = await db
+      const supabase = createSupabaseJS(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      );
+      const { data } = await supabase
         .from("lp_site_settings")
         .select("value")
         .eq("site_id", siteId)
@@ -1134,13 +952,11 @@ export async function updatePlanLimits(
   overrides: PlanLimitsOverrides,
   siteId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  // Situs yang dikirim pemanggil, bukan yang sedang dilihat: siteId datang dari
-  // klien, jadi gate-nya harus menjaga situs ITU (fase 3).
-  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
+  if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizePlanLimitsOverrides(overrides);
-  const db = await createClient();
-  const { error } = await db.from("lp_site_settings").upsert(
+  const supabase = await createClient();
+  const { error } = await supabase.from("lp_site_settings").upsert(
     {
       site_id: siteId ?? (await currentSiteId()),
       key: PLAN_LIMITS_KEY,
@@ -1155,73 +971,6 @@ export async function updatePlanLimits(
     return { ok: false, error: "Gagal menyimpan." };
   }
   revalidateTag("plan-limits", "max");
-  revalidatePath("/upgrade");
-  return { ok: true };
-}
-
-/* -------------------------------------------------------------------------- */
-/*  Plan metadata: what the tiers are CALLED, and which ones a visitor sees     */
-/* -------------------------------------------------------------------------- */
-
-/**
- * Names, one-liners and visibility per tier, plus the master switch.
- *
- * Separate from the limits and the prices because it answers a different
- * question — those two say what a tier IS WORTH, this one says what it is CALLED
- * and whether anyone is shown it at all. A storefront can rename Pro to "Sakti"
- * without touching a single number.
- */
-const readPlanMeta = unstable_cache(
-  async (siteId: string): Promise<PlanMeta> => {
-    try {
-      const db = createAnonClient();
-      const { data } = await db
-        .from("lp_site_settings")
-        .select("value")
-        .eq("site_id", siteId)
-        .eq("key", PLAN_META_KEY)
-        .maybeSingle();
-      if (!data?.value) return DEFAULT_PLAN_META;
-      return normalizePlanMeta(JSON.parse(data.value as string));
-    } catch {
-      // The shipped names and the shipped visibility. A failed read must not
-      // silently take a storefront's pricing page off the air.
-      return DEFAULT_PLAN_META;
-    }
-  },
-  ["plan-meta"],
-  { revalidate: 120, tags: ["plan-meta"] },
-);
-
-export async function getPlanMeta(siteId?: string): Promise<PlanMeta> {
-  return readPlanMeta(siteId ?? (await currentSiteId()));
-}
-
-export async function updatePlanMeta(
-  meta: PlanMeta,
-  siteId?: string,
-): Promise<{ ok: boolean; error?: string }> {
-  // Situs yang dikirim pemanggil, bukan yang sedang dilihat: siteId datang dari
-  // klien, jadi gate-nya harus menjaga situs ITU (fase 3).
-  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
-
-  const clean = normalizePlanMeta(meta);
-  const db = await createClient();
-  const { error } = await db.from("lp_site_settings").upsert(
-    {
-      site_id: siteId ?? (await currentSiteId()),
-      key: PLAN_META_KEY,
-      value: JSON.stringify(clean),
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "site_id,key" },
-  );
-
-  if (error) {
-    console.error("updatePlanMeta error:", error);
-    return { ok: false, error: "Gagal menyimpan." };
-  }
-  revalidateTag("plan-meta", "max");
   revalidatePath("/upgrade");
   return { ok: true };
 }

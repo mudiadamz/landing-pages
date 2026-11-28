@@ -2,8 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { updatePanelPalette, updatePanelSkin } from "@/lib/actions/site-settings";
-import { SKIN_PRESETS } from "@/lib/skin";
+import { updatePanelPalette } from "@/lib/actions/site-settings";
 import {
   PALETTE_PRESETS,
   normalizeTokens,
@@ -12,7 +11,6 @@ import {
   type PaletteTokens,
 } from "@/lib/palette";
 import { Button } from "@/components/ui/button";
-import { SaveBar } from "@/components/ui/save-bar";
 import { useT } from "@/lib/i18n/client";
 import type { MessageKey } from "@/lib/i18n";
 
@@ -38,24 +36,13 @@ const FIELDS: { key: keyof PaletteTokens; labelKey: MessageKey }[] = [
   { key: "secondaryDark", labelKey: "panel.paletteSecondaryDark" },
 ];
 
-export function AppearanceForm({
-  initial,
-  initialSkin,
-}: {
-  initial: PaletteConfig;
-  initialSkin: string;
-}) {
+export function AppearanceForm({ initial }: { initial: PaletteConfig }) {
   const t = useT();
   const router = useRouter();
   const [preset, setPreset] = useState(initial.preset);
-  const [skin, setSkin] = useState(initialSkin);
   const [tokens, setTokens] = useState<PaletteTokens>(initial.tokens);
   const [saving, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const dirty =
-    preset !== initial.preset ||
-    skin !== initialSkin ||
-    JSON.stringify(tokens) !== JSON.stringify(initial.tokens);
 
   const choose = (key: string) => {
     setPreset(key);
@@ -73,18 +60,11 @@ export function AppearanceForm({
   function save() {
     setMsg(null);
     start(async () => {
-      // Two stores, so two writes. The style goes first: if the palette write
-      // then fails, the user sees an error with the style already applied, which
-      // is a visible and correctable state — the reverse would look like the
-      // style silently refused to change.
-      const skinRes = skin !== initialSkin ? await updatePanelSkin(skin) : { ok: true as const };
-      const res = !skinRes.ok
-        ? skinRes
-        : await updatePanelPalette({ preset, tokens: normalizeTokens(tokens) });
+      const res = await updatePanelPalette({ preset, tokens: normalizeTokens(tokens) });
       setMsg(
         res.ok
           ? { ok: true, text: t("panel.paletteSaved") }
-          : { ok: false, text: ("error" in res && res.error) || t("common.failed") },
+          : { ok: false, text: res.error ?? t("common.failed") },
       );
       if (res.ok) router.refresh();
     });
@@ -143,13 +123,12 @@ export function AppearanceForm({
                 className="h-9 w-12 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-transparent"
               />
               <div className="min-w-0 flex-1">
-                <label htmlFor={`palette-${f.key}`} className="block text-xs text-[var(--muted)]">{t(f.labelKey)}</label>
+                <label className="block text-xs text-[var(--muted)]">{t(f.labelKey)}</label>
                 <input
-                  id={`palette-${f.key}`}
                   type="text"
                   value={tokens[f.key]}
                   onChange={(e) => editToken(f.key, e.target.value)}
-                  className="w-full rounded border border-[var(--border)] bg-[var(--background)] px-2 py-1 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
+                  className="w-full rounded border border-[var(--border)] bg-[var(--background)] px-2 py-1 font-mono text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
                 />
               </div>
             </div>
@@ -186,61 +165,18 @@ export function AppearanceForm({
         </div>
       </div>
 
-      {/* Style, under the colours: the same screen answers "what does my panel
-          look like", and these are the two halves of that. Each option previews
-          ITSELF with inline styles, because utility classes here would be
-          repainted by whichever skin the panel is already wearing. */}
-      <div className="space-y-2">
-        <span className="block text-sm font-medium text-foreground">{t("sites.skinLabel")}</span>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {SKIN_PRESETS.map((sk) => {
-            const active = skin === sk.key;
-            const flat = sk.key === "flat";
-            return (
-              <button
-                key={sk.key}
-                type="button"
-                onClick={() => {
-                  setSkin(sk.key);
-                  setMsg(null);
-                }}
-                aria-pressed={active}
-                className={`flex items-start gap-3 rounded-xl border p-3 text-left transition-colors ${
-                  active
-                    ? "border-[var(--primary)] bg-[var(--primary)]/5 ring-1 ring-[var(--primary)]/30"
-                    : "border-[var(--border)] hover:bg-[var(--background)]"
-                }`}
-              >
-                <span
-                  aria-hidden
-                  className="mt-0.5 h-10 w-10 shrink-0 border border-[var(--border)] bg-[var(--card)]"
-                  style={
-                    flat
-                      ? { borderRadius: "0.25rem", boxShadow: "none" }
-                      : { borderRadius: "0.75rem", boxShadow: "0 2px 6px rgba(0,0,0,0.14)" }
-                  }
-                />
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium text-foreground">{sk.label}</span>
-                  <span className="mt-0.5 block text-xs text-[var(--muted)]">{sk.note}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="md" onClick={save} disabled={saving}>
+          {saving ? t("common.saving") : t("panel.savePalette")}
+        </Button>
+        {msg && (
+          <span
+            className={`text-sm ${msg.ok ? "text-[var(--primary)]" : "text-red-600 dark:text-red-400"}`}
+          >
+            {msg.text}
+          </span>
+        )}
       </div>
-
-      <SaveBar
-        dirty={dirty}
-        saving={saving}
-        onSave={save}
-        saveLabel={t("panel.savePalette")}
-        savingLabel={t("common.saving")}
-        unsavedLabel={t("common.unsavedChanges")}
-        saved={!!msg?.ok}
-        savedLabel={msg?.ok ? msg.text : t("panel.paletteSaved")}
-        error={msg && !msg.ok ? msg.text : null}
-      />
     </div>
   );
 }

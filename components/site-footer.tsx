@@ -2,7 +2,7 @@ import Link from "next/link";
 import { SocialLinks } from "@/components/social-links";
 import { getSocialUrls, getHiringContent } from "@/lib/actions/site-settings";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
-import { createClient } from "@/lib/db/server";
+import { createClient } from "@/lib/supabase/server";
 import { getSiteContent } from "@/lib/actions/site-settings";
 import { currentSite } from "@/lib/site-resolve";
 import { LanguageSwitcher } from "@/components/language-switcher";
@@ -19,7 +19,7 @@ import { t } from "@/lib/i18n";
  * there is no client boundary forcing the brand through props.
  */
 export async function SiteFooter() {
-  const [content, db, site, socialUrls, locale, hiring] = await Promise.all([
+  const [content, supabase, site, socialUrls, locale, hiring] = await Promise.all([
     getSiteContent(),
     createClient(),
     currentSite(),
@@ -29,7 +29,7 @@ export async function SiteFooter() {
   ]);
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
 
   return (
     <>
@@ -42,11 +42,9 @@ export async function SiteFooter() {
       <div className="relative max-w-5xl mx-auto px-4 sm:px-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
           <div className="space-y-4">
-            {content.footerTagline && (
-              <p className="text-sm text-[var(--muted)] max-w-md">
-                {content.footerTagline}
-              </p>
-            )}
+            <p className="text-sm text-[var(--muted)] max-w-md">
+              {content.footerTagline}
+            </p>
             <div>
               <p className="text-xs font-medium text-foreground mb-2">{t("panel.tabSocial", {}, locale)}</p>
               <SocialLinks
@@ -87,7 +85,7 @@ export async function SiteFooter() {
         </div>
         <div className="mt-8 flex flex-col items-center gap-3 border-t border-[var(--border)] pt-6 text-sm text-[var(--muted)] sm:flex-row sm:justify-between">
           <span>
-            © {new Date().getFullYear()} {site.name || "Storefront"}
+            © {new Date().getFullYear()} {site.name || "ADM.UIUX"}
           </span>
           <LanguageSwitcher current={locale} label={t("nav.language", undefined, locale)} />
         </div>

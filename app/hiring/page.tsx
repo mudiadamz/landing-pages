@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { createClient } from "@/lib/db/server";
+import { createClient } from "@/lib/supabase/server";
 import { notFound } from "next/navigation";
 import { getHiringContent } from "@/lib/actions/site-settings";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
 import { getCategories } from "@/lib/actions/landing-pages";
-import { currentSite } from "@/lib/site-resolve";
 import { TemplateHeader, TemplateFooter } from "@/lib/templates/chrome";
 import { Button } from "@/components/ui/button";
 
@@ -20,11 +19,10 @@ export async function generateMetadata(): Promise<Metadata> {
  * /panel/hiring; this route pins the URL and the layout.
  */
 export default async function HiringPage() {
-  const db = await createClient();
-  const site = await currentSite();
+  const supabase = await createClient();
   const [{ data: { user } }, categories, hiring, locale] = await Promise.all([
-    db.auth.getUser(),
-    getCategories(site.business_id),
+    supabase.auth.getUser(),
+    getCategories(),
     getHiringContent(),
     requestLocale(),
   ]);

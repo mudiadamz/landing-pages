@@ -2,7 +2,7 @@
 
 Port dari aplikasi mandiri `mbahgpt/` (Python stdlib + SQLite + Ionic) ke dalam
 deployment ini: **frontend jadi satu template storefront**, **backend jadi route
-handler + Server Actions di atas Postgres** (lewat `lib/backend`, RLS tetap berlaku).
+handler + Server Actions di atas Supabase**.
 
 Dokumen ini menjelaskan bentuk hasil port, **apa yang berubah dan kenapa**, serta
 batasan yang lahir dari perpindahan itu. Aturan umum codebase tetap di
@@ -34,11 +34,11 @@ lib/templates/mbahgpt/           frontend (port index.html)
   prefs-dialog.tsx  4 tab: akun, tampilan & bahasa, instruksi jawaban, memori
   markdown.tsx    renderer keluaran model (tanpa HTML mentah)
   copy-button.tsx tombol salin (kode & jawaban)
-  upload.ts       unggah lampiran langsung ke storage (/api/storage/object)
+  upload.ts       unggah lampiran langsung ke Storage
   chrome.tsx      header/footer tipis untuk halaman selain beranda
   category.tsx    slot Category & Categories
 
-db/migrations/_archive/20260817000000_mbahgpt_chat.sql   (riwayat — sudah termasuk baseline)
+supabase/migrations/20260817000000_mbahgpt_chat.sql
 ```
 
 Registry: kunci template **`mbahgpt`**. Set `lp_sites.template = 'mbahgpt'` untuk
@@ -46,8 +46,7 @@ domain yang mau memakainya (tanpa migration — lihat I12).
 
 ## 2. Mengaktifkan
 
-1. Tabel `lp_chat_*` sudah ada di baseline — cukup database yang migration-nya
-   terbaru (`pnpm db:migrate`; di server otomatis lewat service `migrate`).
+1. Jalankan migration (`npm run db:push` atau `supabase migration up`).
 2. Isi `OPENROUTER_API_KEY` di environment server. Variabel lain punya default —
    daftar lengkap + komentarnya ada di [`.env.example`](../.env.example).
 3. Set `template` domainnya ke `mbahgpt` di `/panel/sites`.
@@ -59,8 +58,8 @@ apa-apa soal itu.
 ## 3. Alur satu pesan
 
 ```
-browser                     app                          Postgres·disk / OpenRouter
-   │ upload lampiran ──▶ PUT /api/storage/object ───────▶ disk (chat-attachments)
+browser                     app                          Supabase / OpenRouter
+   │ upload lampiran ─────────────────────────────────▶ Storage (chat-attachments)
    │ POST /api/mbahgpt/chat {session_id, content, attachments[]}
    │                          ├─ auth + rate limit (hitung pesan 1 menit terakhir)
    │                          ├─ claim: answering_at = now()  ← kunci per sesi
@@ -106,8 +105,7 @@ konteks search, jadi mengubah instruksi langsung berlaku ke chat lama.
 ## 5. Paket pengguna
 
 Chat ini tidak gratis untuk dijalankan, jadi apa yang boleh dipakai ditentukan
-paket: **Free / Pro / Business / Enterprise**, plus dua **slot cadangan**
-(`tier5`, `tier6`) yang dikirim tersembunyi dan tanpa nama.
+paket: **Free / Pro / Business / Enterprise**.
 
 | | Free | Pro | Business | Enterprise |
 |---|---:|---:|---:|---:|
@@ -129,14 +127,7 @@ Yang perlu diketahui sebelum mengubahnya:
 
 - **Kunci paketnya tetap kode** (I12): `lp_profiles.plan` cuma menyimpan kuncinya,
   dan kunci tak dikenal dibaca sebagai `free`. Yang jadi data adalah batasnya,
-  **namanya**, dan **apakah ditampilkan** — bukan daftar kuncinya.
-- **Menambah paket = menyalakan slot, bukan membuat baris.** Ada enam slot; empat
-  terpakai, `tier5`/`tier6` menunggu. Beri nama di `/panel/plans`, centang Tampil,
-  isi harga & batasnya. Sengaja slot dan bukan baris bebas: kunci yang bisa
-  dikarang admin adalah kunci yang bisa berhenti ada sementara masih ada orang
-  memakainya — dan orang itu akan terbaca `free`. Slot tidak bisa hilang.
-- **Urutan `PLAN_KEYS` itu urutan upgrade.** "Upgrade" berarti "lebih ke bawah di
-  daftar itu", jadi slot baru selalu di UJUNG meski harganya di tengah.
+  bukan daftar paketnya.
 - **Batas per-situs, paket per-akun.** Pro-nya seseorang berlaku di semua
   storefront, tapi apa isi Pro ditentukan storefront yang sedang dipakai — karena
   tagihan modelnya jatuh ke pemilik domain itu.
@@ -160,33 +151,6 @@ Yang perlu diketahui sebelum mengubahnya:
 - **Batas produk dicek saat BUAT saja.** Akun yang turun paket tetap memegang yang
   sudah terbit — menurunkan produk dari peredaran karena langganan habis menghukum
   pembelinya, bukan penjualnya.
-
-### Nama tier & saklar tampil
-
-Kunci ketiga, `lp_site_settings` key **`plan_meta`**, diedit di layar yang sama:
-
-```jsonc
-{
-  "enabled": true,          // saklar induk untuk seluruh storefront
-  "plans": {
-    "pro": { "label": "Sakti", "note": "…", "visible": true }
-  }
-}
-```
-
-- **`enabled: false`** = storefront ini tidak menjual tier sama sekali.
-  `/upgrade` jadi **404** (bukan halaman kosong), `canUpgrade` selalu false, chip
-  web-locked kembali jadi teks biasa, tembok kuota tidak lagi menawarkan jalan
-  keluar, dan `/api/plans/create-invoice` menolak — endpoint itu menerima kunci
-  paket dari body request, jadi menyembunyikan tier harus ikut menutup checkout-nya
-  atau tier itu cuma jadi sulit ditemukan.
-- **Ganti nama itu kosmetik.** Yang berubah cuma `label`; kuncinya tidak, jadi
-  orang yang sudah memakai tier itu tidak terlantar. Nama ini yang dipakai halaman
-  harga, badge di dialog preferensi, pesan kuota habis, dan label invoice Duitku.
-- Absen dibaca sebagai **menyala** — storefront yang belum pernah membuka layarnya
-  tetap menjual, sama seperti sebelum setting ini ada.
-
-### Harga
 
 Harga **per bulan** dan **per storefront**: `lp_site_settings` key `plan_prices`,
 diedit di `/panel/plans`. Nol berarti belum dijual (tombol beli tidak muncul),
@@ -275,10 +239,10 @@ mengukur ulang.
 | Versi Python | Di sini | Alasan |
 |---|---|---|
 | SQLite lokal, satu pengguna | Postgres + RLS per user | satu deployment melayani banyak pengunjung |
-| Lampiran BLOB di `chats.db` | bucket privat `chat-attachments` di disk server (`lib/backend/storage.ts`), barisnya di Postgres | database tetap kecil dan ikut `backup.sh`; browser mengunggah langsung ke route storage, jadi request chat hanya membawa path, bukan base64 |
+| Lampiran BLOB di `chats.db` | Supabase Storage (bucket privat) | baris Postgres direplikasi & di-backup; unggahan lewat browser langsung karena body function dibatasi ~4.5 MB |
 | Lock sesi di memori proses | kolom `answering_at` + heartbeat 15 dtk, basi setelah 4 ketukan | request berikutnya bisa mendarat di instance lain; lock yang mati harus melepas dirinya sendiri, dan satu-satunya bukti "masih hidup" yang bisa dibaca request lain adalah stempel yang terus bergerak |
 | Rate limit per IP di memori | hitung pesan user 1 menit terakhir di Postgres | instance ephemeral, dan banyak orang berbagi IP di belakang NAT |
-| CSRF/Host pinning, token UI, CSP nonce sendiri | auth aplikasi (sesi opak di cookie httpOnly `SameSite=Lax`) + header aplikasi | ancamannya beda: ini bukan lagi port di `127.0.0.1` |
+| CSRF/Host pinning, token UI, CSP nonce sendiri | auth Supabase + cookie SameSite + header aplikasi | ancamannya beda: ini bukan lagi port di `127.0.0.1` |
 | `prefs (key, value)` | satu baris per user, kolom bernama | migration di sini normal; key salah ketik = no-op senyap |
 
 ## 9. Batasan yang diketahui
@@ -320,16 +284,16 @@ mengukur ulang.
 Belum ada test runner di repo ini. Yang dipakai saat port:
 
 ```bash
-pnpm exec tsc --noEmit -p tsconfig.json        # tipe
-pnpm exec eslint lib/mbahgpt lib/templates/mbahgpt lib/actions/chat.ts app/api/mbahgpt
-pnpm exec vitest run tests/mbahgpt-web-search.test.ts           # aturan query pencarian
-pnpm exec vitest run tests/i18n.test.ts tests/i18n-en.test.ts   # kamus: key mati, duplikat
-pnpm i18n:scan                        # string yang masih hardcode
-pnpm build; echo $?                   # cek EXIT CODE, bukan teks "Compiled"
+npx tsc --noEmit -p tsconfig.json        # tipe
+npx eslint lib/mbahgpt lib/templates/mbahgpt lib/actions/chat.ts app/api/mbahgpt
+npx vitest run tests/mbahgpt-web-search.test.ts           # aturan query pencarian
+npx vitest run tests/i18n.test.ts tests/i18n-en.test.ts   # kamus: key mati, duplikat
+npm run i18n:scan                        # string yang masih hardcode
+npm run build; echo $?                   # cek EXIT CODE, bukan teks "Compiled"
 curl -s -X POST localhost:3000/api/mbahgpt/chat -d '{"content":"halo"}' \
   -H 'Content-Type: application/json'    # tanpa sesi → 401
 ```
 
-Untuk perubahan UI: jalankan `pnpm dev`, set satu domain lokal ke template
+Untuk perubahan UI: jalankan `npm run dev`, set satu domain lokal ke template
 `mbahgpt`, dan periksa juga di lebar ponsel (±414 px) — sidebar berubah jadi drawer
 di bawah breakpoint `md`.

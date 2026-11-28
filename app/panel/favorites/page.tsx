@@ -1,7 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
 import { getMyFavorites } from "@/lib/actions/likes";
-import { EmptyState } from "@/components/ui/empty-state";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
 
@@ -25,18 +24,19 @@ export default async function FavoritesPage() {
       </div>
 
       {favorites.length === 0 ? (
-        <EmptyState
-          title={t("panel.noFavoritesYet")}
-          description={t("panel.noFavoritesHint")}
-          action={
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-8 sm:p-12 text-center shadow-sm">
+          <p className="text-sm text-[var(--muted)]">
+            {t("panel.noFavorites")}
+          </p>
+          <div className="mt-4 flex justify-center">
             <Link
               href="/"
               className="rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-semibold text-[var(--primary-foreground)] transition-transform active:scale-95"
             >
               {t("panel.dashBrowse")}
             </Link>
-          }
-        />
+          </div>
+        </div>
       ) : (
         <ul className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm divide-y divide-[var(--border)]">
           {favorites.map((p) => {
@@ -56,7 +56,7 @@ export default async function FavoritesPage() {
                     {p.thumbnail_url ? (
                       <Image src={p.thumbnail_url} alt={p.title} fill sizes="80px" className="object-cover" />
                     ) : (
-                      <span className="flex h-full w-full items-center justify-center px-1 text-center text-[0.625rem] text-[var(--muted)]">
+                      <span className="flex h-full w-full items-center justify-center px-1 text-center text-[10px] text-[var(--muted)]">
                         {p.title}
                       </span>
                     )}

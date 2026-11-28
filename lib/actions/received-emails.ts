@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createAdminClient } from "@/lib/db/admin";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { requireFeature } from "./profiles";
 
 export type ReceivedEmailRow = {
@@ -26,13 +27,8 @@ export async function getReceivedEmailsForAdmin(): Promise<ReceivedEmailListItem
   const isAdmin = await requireFeature("inbox");
   if (!isAdmin) return [];
 
-  // Service role behind the gate above — the same shape as deleteReceivedEmail.
-  // The inbox used to be read through the user client under an RLS policy
-  // that let ANY signed-in user read it, so one PostgREST call from a customer's
-  // browser returned the whole support inbox. That policy is gone
-  // (20260919030000); requireFeature("inbox") is now the only way in.
-  const db = createAdminClient();
-  const { data, error } = await db
+  const supabase = await createClient();
+  const { data, error } = await supabase
     .from("lp_received_emails")
     .select("id, from_address, from_name, subject, received_at")
     .order("received_at", { ascending: false });
@@ -45,8 +41,8 @@ export async function getReceivedEmailById(id: string): Promise<ReceivedEmailRow
   const isAdmin = await requireFeature("inbox");
   if (!isAdmin) return null;
 
-  const db = createAdminClient();
-  const { data, error } = await db
+  const supabase = await createClient();
+  const { data, error } = await supabase
     .from("lp_received_emails")
     .select("*")
     .eq("id", id)
@@ -60,8 +56,8 @@ export async function deleteReceivedEmail(id: string) {
   const isAdmin = await requireFeature("inbox");
   if (!isAdmin) return { error: "Forbidden" };
 
-  const db = createAdminClient();
-  const { error } = await db
+  const supabase = createAdminClient();
+  const { error } = await supabase
     .from("lp_received_emails")
     .delete()
     .eq("id", id);

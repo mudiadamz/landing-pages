@@ -1,9 +1,7 @@
 import { notFound, redirect } from "next/navigation";
-import { deniedPath } from "@/lib/panel-view";
 import Link from "next/link";
 import { canSellProducts } from "@/lib/actions/profiles";
 import { getLandingPageById, getCategories, getLandingPagesForUser } from "@/lib/actions/landing-pages";
-import { editingSite } from "@/lib/site-resolve";
 import { ProductEditForm } from "./product-edit-form";
 import { PanelPageHeader } from "@/components/panel-page-header";
 import { Button } from "@/components/ui/button";
@@ -18,13 +16,12 @@ export default async function EditPage({
 }) {
   const t = translator(await requestLocale());
   const canSell = await canSellProducts();
-  if (!canSell) redirect(deniedPath("products"));
+  if (!canSell) redirect("/panel");
 
   const { id } = await params;
-  const site = await editingSite();
   const [page, categories, myProducts] = await Promise.all([
     getLandingPageById(id),
-    getCategories(site.business_id),
+    getCategories(),
     getLandingPagesForUser(),
   ]);
   if (!page) notFound();
@@ -133,13 +130,6 @@ export default async function EditPage({
           thumbnail_landscape_url: (page as { thumbnail_landscape_url?: string | null }).thumbnail_landscape_url ?? null,
           thumbnail_extra_urls: (page as { thumbnail_extra_urls?: string[] | null }).thumbnail_extra_urls ?? null,
           available_at: (page as { available_at?: string | null }).available_at ?? null,
-          product_type: page.product_type ?? null,
-          sku: page.sku ?? null,
-          stock: page.stock ?? null,
-          unit: page.unit ?? null,
-          service_duration_minutes: page.service_duration_minutes ?? null,
-          service_mode: page.service_mode ?? null,
-          fulfillment_note: page.fulfillment_note ?? null,
         }}
       />
     </div>

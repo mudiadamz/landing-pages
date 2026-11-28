@@ -1,10 +1,10 @@
-import { deniedMenu } from "@/lib/panel-view";
 import Link from "next/link";
 import Image from "next/image";
-import { getProfile, requireFeature, canSellOnCurrentSite, currentSiteStanding } from "@/lib/actions/profiles";
+import { getProfile, requireFeature } from "@/lib/actions/profiles";
 import { getPurchasesForUser } from "@/lib/actions/purchases";
 import { getMyFavorites } from "@/lib/actions/likes";
 import { getMyProductStats, getStats } from "@/lib/actions/admin";
+import { canSell } from "@/lib/profile-utils";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
 
@@ -31,64 +31,28 @@ function formatIDR(n: number) {
 
 const nf = (n: number) => n.toLocaleString("id-ID");
 
-/**
- * `?denied=<menu>` arrives from a gated screen that refused this person.
- *
- * Every one of them used to answer a failed check with a bare
- * `redirect("/panel")`: the menu vanished mid-click and the dashboard appeared
- * with nothing to explain it — indistinguishable from a misclick, and it never
- * said which permission was missing. The value is matched against a known list
- * (lib/panel-view.ts) before it reaches the page, so nothing a visitor types
- * can be reflected back at them.
- */
-export default async function PanelPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ denied?: string | string[] }>;
-}) {
-  const denied = deniedMenu((await searchParams).denied);
+export default async function PanelPage() {
   const t = translator(await requestLocale());
   const profile = await getProfile();
-  const seller = await canSellOnCurrentSite();
+  const seller = !!profile && canSell(profile.role);
 
   // Publishers get their own-products view and never the site-wide one, matching
   // the split /panel/sales already enforces.
-  // Staff melihat produknya sendiri, bukan angka seluruh situs — pembagian yang
-  // sama dengan /panel/sales. Owner dan Platform melihat angka penuh.
-  const standing = await currentSiteStanding();
-  const wantsGlobal =
-    (await requireFeature("stats")) && standing?.businessRole !== "staff";
-
-  // The Platform operator runs the platform rather than shopping on it, so the
-  // buyer half of this page (purchases, favourites, "browse the store") is not
-  // fetched or drawn for it — the same rule that takes away its customer shell
-  // (lib/panel-view.ts).
-  const shopper = !profile?.is_platform;
+  const wantsGlobal = (await requireFeature("stats")) && profile?.role !== "publisher";
 
   const [purchases, favorites, sellerStats, globalStats] = await Promise.all([
-    shopper ? getPurchasesForUser() : Promise.resolve([]),
-    shopper ? getMyFavorites() : Promise.resolve([]),
+    getPurchasesForUser(),
+    getMyFavorites(),
     seller ? getMyProductStats() : Promise.resolve(null),
     wantsGlobal ? getStats() : Promise.resolve(null),
   ]);
 
   const firstName = (profile?.full_name ?? "").trim().split(/\s+/)[0];
   const nothingYet =
-    shopper && purchases.length === 0 && favorites.length === 0 && !sellerStats && !globalStats;
+    purchases.length === 0 && favorites.length === 0 && !sellerStats && !globalStats;
 
   return (
     <div className="space-y-6">
-      {/* Says WHICH menu refused, and why it might. A dashboard that simply
-          appears after a click is the failure this replaces. */}
-      {denied && (
-        <div
-          role="status"
-          className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm"
-        >
-          <p className="font-medium text-foreground">{t("panel.deniedTitle")}</p>
-          <p className="mt-0.5 text-[var(--muted)]">{t("panel.deniedBody", { menu: denied })}</p>
-        </div>
-      )}
       <div>
         <h1 className="text-xl font-semibold tracking-tight">
           {firstName ? t("panel.greeting", { name: firstName }) : t("panel.navDashboard")}
@@ -98,31 +62,29 @@ export default async function PanelPage({
         </p>
       </div>
 
-      {/* ---- Buyer (everyone but the Platform) ---- */}
-      {shopper && (
-        <section className="grid gap-4 sm:grid-cols-2">
-          <ShortcutCard
-            href="/panel/purchases"
-            label={t("panel.dashMyEbooks")}
-            detail={purchases.length > 0 ? `${nf(purchases.length)} judul` : t("panel.noPurchasesYet")}
-            icon={
-              <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-              </svg>
-            }
-          />
-          <ShortcutCard
-            href="/panel/favorites"
-            label={t("panel.navFavorites")}
-            detail={favorites.length > 0 ? t("panel.productCount", { count: nf(favorites.length) }) : t("panel.noFavoritesYet")}
-            icon={
-              <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
-              </svg>
-            }
-          />
-        </section>
-      )}
+      {/* ---- Everyone ---- */}
+      <section className="grid gap-4 sm:grid-cols-2">
+        <ShortcutCard
+          href="/panel/purchases"
+          label={t("panel.dashMyEbooks")}
+          detail={purchases.length > 0 ? `${nf(purchases.length)} judul` : t("panel.noPurchasesYet")}
+          icon={
+            <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+            </svg>
+          }
+        />
+        <ShortcutCard
+          href="/panel/favorites"
+          label={t("panel.navFavorites")}
+          detail={favorites.length > 0 ? t("panel.productCount", { count: nf(favorites.length) }) : t("panel.noFavoritesYet")}
+          icon={
+            <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+            </svg>
+          }
+        />
+      </section>
 
       {purchases.length > 0 && (
         <section className="space-y-3">

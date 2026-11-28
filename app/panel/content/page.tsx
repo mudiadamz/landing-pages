@@ -1,24 +1,19 @@
 import { redirect } from "next/navigation";
-import { deniedPath } from "@/lib/panel-view";
 import { requireFeature } from "@/lib/actions/profiles";
 import { getSiteContent } from "@/lib/actions/site-settings";
-import { editingSite } from "@/lib/site-resolve";
-import { PanelSiteFilter } from "@/components/panel-site-filter";
+import { editingSite, listSites } from "@/lib/site-resolve";
+import { SiteScopeNotice } from "@/components/site-scope-notice";
 import { ContentForm } from "./content-form";
 import { PanelPageHeader } from "@/components/panel-page-header";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
 
-export async function generateMetadata() {
-  return { title: translator(await requestLocale())("panel.navContent") };
-}
-
 export default async function ContentSettingsPage() {
   const t = translator(await requestLocale());
   const ok = await requireFeature("content");
-  if (!ok) redirect(deniedPath("content"));
+  if (!ok) redirect("/panel");
 
-  const site = await editingSite();
+  const [site, sites] = await Promise.all([editingSite(), listSites()]);
   const content = await getSiteContent(site.id);
 
   return (
@@ -30,7 +25,7 @@ export default async function ContentSettingsPage() {
         jaminan support, dan FAQ). Perubahan langsung tampil di semua halaman.
       </p>
 
-      <PanelSiteFilter />
+      <SiteScopeNotice host={site.host} name={site.name} siteCount={sites.length} />
 
       <ContentForm key={site.id} initialContent={content} siteId={site.id} />
     </div>

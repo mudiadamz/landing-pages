@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
-import { createClient } from "@/lib/db/server";
+import { createClient } from "@/lib/supabase/server";
 import { getCategories } from "@/lib/actions/landing-pages";
-import { currentSite } from "@/lib/site-resolve";
 import { TemplateHeader, TemplateFooter } from "@/lib/templates/chrome";
 import { SocialLinks } from "@/components/social-links";
 import { getSocialUrls, getSiteContent } from "@/lib/actions/site-settings";
@@ -17,16 +16,15 @@ export const metadata: Metadata = {
 
 export default async function ContactPage() {
   const t = translator(await requestLocale());
-  const db = await createClient();
-  const site = await currentSite();
+  const supabase = await createClient();
   const [
     { data: { user } },
     categories,
     socialUrls,
     content,
   ] = await Promise.all([
-    db.auth.getUser(),
-    getCategories(site.business_id),
+    supabase.auth.getUser(),
+    getCategories(),
     getSocialUrls(),
     getSiteContent(),
   ]);

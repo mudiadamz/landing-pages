@@ -1,25 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/db/server";
+import { createClient } from "@/lib/supabase/server";
 import { getSignedDownloadUrl } from "@/lib/actions/downloads";
 
 // Returns a short-lived signed URL for a purchased product's story PDF.
 // Gated: caller must be logged in AND own the product. The PDF viewer fetches
-// this endpoint, then loads the returned (signed) URL directly.
+// this endpoint, then loads the returned URL directly from Supabase Storage.
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
   try {
     const { slug } = await params;
-    const db = await createClient();
+    const supabase = await createClient();
     const {
       data: { user },
-    } = await db.auth.getUser();
+    } = await supabase.auth.getUser();
     if (!user) {
       return NextResponse.json({ error: "Anda harus login" }, { status: 401 });
     }
 
-    const { data: page } = await db
+    const { data: page } = await supabase
       .from("lp_landing_pages")
       .select("id, story_pdf_url, story_pdf_url_dark")
       .eq("slug", slug)
@@ -29,7 +29,7 @@ export async function GET(
       return NextResponse.json({ error: "PDF tidak tersedia" }, { status: 404 });
     }
 
-    const { data: purchase } = await db
+    const { data: purchase } = await supabase
       .from("lp_purchases")
       .select("id")
       .eq("user_id", user.id)

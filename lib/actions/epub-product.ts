@@ -1,8 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/db/server";
-import { createAdminClient } from "@/lib/db/admin";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { canSellProducts } from "@/lib/actions/profiles";
 import { extractEpubMeta, readEpubFile, IMG_MIME } from "@/lib/epub-server";
 import { slugFromTitle, isValidSlug } from "@/lib/slug";
@@ -28,7 +28,8 @@ const PREVIEW_SHOWN_PERCENT = 30;
  * the three it does not: which shelf, what price, and the file itself.
  *
  * The file is uploaded straight to Storage by the browser BEFORE this runs and
- * only its path arrives here (why, in lib/upload-client.ts). The path is re-derived from the
+ * only its path arrives here, because a Server Action body is capped at ~4.5 MB
+ * on Vercel and a book routinely exceeds that. The path is re-derived from the
  * session's user id, never trusted from the form, so this cannot be pointed at
  * another seller's object.
  *
@@ -45,10 +46,10 @@ export async function createProductFromEpub(input: {
 }): Promise<{ ok: true; id: string; slug: string } | { ok: false; error: string }> {
   if (!(await canSellProducts())) return { ok: false, error: "Akses ditolak." };
 
-  const db = await createClient();
+  const supabase = await createClient();
   const {
     data: { user },
-  } = await db.auth.getUser();
+  } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Belum masuk." };
 
   const path = (input.epubPath ?? "").trim();

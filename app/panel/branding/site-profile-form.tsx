@@ -3,8 +3,6 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { SaveBar } from "@/components/ui/save-bar";
-import { Tabs } from "@/components/ui/tabs";
 import { FileUploadCard } from "@/components/file-upload-card";
 import { updateSiteProfile, uploadSiteBrandImage } from "@/lib/actions/sites";
 import {
@@ -16,14 +14,13 @@ import type { LandingPageCategory } from "@/lib/actions/landing-pages";
 import type { SiteProfileInput } from "@/lib/actions/sites";
 import type { LocaleOption } from "@/lib/i18n/locales";
 import { useT } from "@/lib/i18n/client";
-import { SKIN_PRESETS } from "@/lib/skin";
 
 /**
  * Everything about a storefront that isn't its hostname.
  *
  * Grouped into three blocks, in the order someone actually fills them: what it is
  * called, what it looks like, what it sells. The old combined form interleaved these
- * with the host field and the DNS guide, so no section read as finished.
+ * with the host field and the Vercel guide, so no section read as finished.
  */
 
 const CARD =
@@ -66,9 +63,7 @@ export function SiteProfileForm({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [draft, setDraft] = useState<SiteProfileInput>(initial);
-  const [tab, setTab] = useState<"identity" | "look" | "catalog">("identity");
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
 
   const set = <K extends keyof SiteProfileInput>(key: K, value: SiteProfileInput[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
@@ -96,40 +91,33 @@ export function SiteProfileForm({
 
   return (
     <div className="space-y-4">
-      <Tabs
-        items={[
-          { key: "identity", label: t("sites.identityHeading") },
-          { key: "look", label: "Tampilan" },
-          { key: "catalog", label: t("panel.catalogNiche") },
-        ]}
-        active={tab}
-        onChange={(k) => setTab(k as typeof tab)}
-      />
+      {message && (
+        <p
+          className={`rounded-xl border px-3 py-2.5 text-sm ${
+            message.type === "ok"
+              ? "border-green-500/30 bg-green-500/5 text-green-700 dark:text-green-400"
+              : "border-red-500/30 bg-red-500/5 text-red-700 dark:text-red-400"
+          }`}
+        >
+          {message.text}
+        </p>
+      )}
 
-      {tab === "identity" && (
-      /* 1 — Identity */
+      {/* 1 — Identity */}
       <section className={CARD}>
         <header>
           <h2 className="text-sm font-semibold text-foreground">{t("sites.identityHeading")}</h2>
           <p className="mt-0.5 text-xs text-[var(--muted)]">
-            {t("sites.identityIntro")}
-            {host ? (
-              <>
-                {" "}
-                <span className="font-mono text-foreground">{host}</span>.
-              </>
-            ) : (
-              "."
-            )}
+            {t("sites.identityIntro")}{" "}
+            <span className="font-mono text-foreground">{host}</span>.
           </p>
         </header>
 
         <div className="space-y-1.5">
-          <label htmlFor="site-name" className="block text-sm font-medium text-foreground">
+          <label className="block text-sm font-medium text-foreground">
             {t("sites.siteName")} <span className="text-red-500">*</span>
           </label>
           <input
-            id="site-name"
             type="text"
             value={draft.name}
             onChange={(e) => set("name", e.target.value)}
@@ -139,9 +127,8 @@ export function SiteProfileForm({
         </div>
 
         <div className="space-y-1.5">
-          <label htmlFor="site-tagline" className="block text-sm font-medium text-foreground">Tagline</label>
+          <label className="block text-sm font-medium text-foreground">Tagline</label>
           <input
-            id="site-tagline"
             type="text"
             value={draft.tagline}
             onChange={(e) => set("tagline", e.target.value)}
@@ -159,9 +146,8 @@ export function SiteProfileForm({
         </div>
 
         <div className="space-y-1.5">
-          <label htmlFor="site-description" className="block text-sm font-medium text-foreground">{t("panel.seoDescription")}</label>
+          <label className="block text-sm font-medium text-foreground">{t("panel.seoDescription")}</label>
           <textarea
-            id="site-description"
             value={draft.description}
             onChange={(e) => set("description", e.target.value)}
             rows={3}
@@ -196,15 +182,12 @@ export function SiteProfileForm({
             />
           </div>
           <p className="text-xs text-[var(--muted)]">
-            Dikosongkan = pakai lambang Storefront. Perubahan ikon baru terlihat di tab
+            Dikosongkan = pakai lambang ADM.UIUX. Perubahan ikon baru terlihat di tab
             setelah browser membuang cache favicon-nya — coba hard reload atau tab baru.
           </p>
         </div>
       </section>
-      )}
 
-      {tab === "look" && (
-      <>
       {/* 2 — Look */}
       <section className={CARD}>
         <header>
@@ -244,7 +227,7 @@ export function SiteProfileForm({
                     {tpl.coverage.map((c) => (
                       <span
                         key={c.label}
-                        className={`rounded px-1.5 py-0.5 text-[0.625rem] ${
+                        className={`rounded px-1.5 py-0.5 text-[10px] ${
                           c.own
                             ? "bg-[var(--primary)]/10 text-[var(--primary)]"
                             : "bg-[var(--background)] text-[var(--muted)]"
@@ -256,7 +239,7 @@ export function SiteProfileForm({
                     ))}
                   </span>
                   {tpl.defaultPalette && (
-                    <span className="mt-1.5 block text-[0.625rem] text-[var(--muted)]">
+                    <span className="mt-1.5 block text-[10px] text-[var(--muted)]">
                       {t("sites.suggestedPalette")}{" "}
                       {palettes.find((p) => p.key === tpl.defaultPalette)?.label ??
                         tpl.defaultPalette}
@@ -313,53 +296,6 @@ export function SiteProfileForm({
             {t("sites.paletteNote")}
           </p>
         </div>
-
-        {/* Style sits under the palette because the two are read together — one
-            says what colour, the other what the surfaces are made of — but they
-            are genuinely independent: any palette works with any style. Each
-            option previews ITSELF rather than describing itself, since "flat"
-            and "glass" are words nobody agrees on. */}
-        <div className="space-y-2">
-          <span className="block text-sm font-medium text-foreground">{t("sites.skinLabel")}</span>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {SKIN_PRESETS.map((sk) => {
-              const active = draft.skin === sk.key;
-              const flat = sk.key === "flat";
-              return (
-                <button
-                  key={sk.key}
-                  type="button"
-                  onClick={() => set("skin", sk.key)}
-                  aria-pressed={active}
-                  className={`flex items-start gap-3 rounded-xl border p-3 text-left transition-colors ${
-                    active
-                      ? "border-[var(--primary)] bg-[var(--primary)]/5 ring-1 ring-[var(--primary)]/30"
-                      : "border-[var(--border)] hover:bg-[var(--background)]"
-                  }`}
-                >
-                  {/* Inline styles, not utility classes: this swatch has to keep
-                      its own look whatever skin the PANEL is currently wearing,
-                      and the rounded and shadow utilities are exactly what a
-                      skin repaints. */}
-                  <span
-                    aria-hidden
-                    className="mt-0.5 h-10 w-10 shrink-0 border border-[var(--border)] bg-[var(--card)]"
-                    style={
-                      flat
-                        ? { borderRadius: "0.25rem", boxShadow: "none" }
-                        : { borderRadius: "0.75rem", boxShadow: "0 2px 6px rgba(0,0,0,0.14)" }
-                    }
-                  />
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium text-foreground">{sk.label}</span>
-                    <span className="mt-0.5 block text-xs text-[var(--muted)]">{sk.note}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-xs text-[var(--muted)]">{t("sites.skinNote")}</p>
-        </div>
       </section>
 
       {/* Language. Sits with the palette rather than in its own screen: both are
@@ -394,11 +330,8 @@ export function SiteProfileForm({
           })}
         </div>
       </section>
-      </>
-      )}
 
-      {tab === "catalog" && (
-      /* 3 — Catalog */
+      {/* 3 — Catalog */}
       <section className={CARD}>
         <header>
           <h2 className="text-sm font-semibold text-foreground">{t("panel.catalogNiche")}</h2>
@@ -435,19 +368,12 @@ export function SiteProfileForm({
           {t("sites.wholeCatalogNote")}
         </p>
       </section>
-      )}
 
-      <SaveBar
-        dirty={dirty}
-        saving={pending}
-        onSave={save}
-        saveLabel={t("product.saveChanges")}
-        savingLabel={t("common.saving")}
-        unsavedLabel={t("common.unsavedChanges")}
-        saved={message?.type === "ok"}
-        savedLabel={t("common.saved")}
-        error={message?.type === "err" ? message.text : null}
-      />
+      <div className="flex justify-end gap-2">
+        <Button onClick={save} loading={pending} disabled={pending}>
+          {t("product.saveChanges")}
+        </Button>
+      </div>
     </div>
   );
 }

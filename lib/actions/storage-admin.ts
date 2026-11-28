@@ -1,8 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createAdminClient } from "@/lib/db/admin";
-import { requirePlatform } from "@/lib/actions/profiles";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { requireAdmin } from "@/lib/actions/profiles";
 
 export type StorageFile = {
   bucket: string;
@@ -23,7 +23,7 @@ export type StorageListing = {
   error?: string;
 };
 
-const PAGE = 100; // list page size (same as storage-api used)
+const PAGE = 100; // Supabase list page size
 const MAX_FILES = 3000; // safety cap so a huge bucket can't hang the page
 const MAX_DEPTH = 8;
 
@@ -79,7 +79,7 @@ async function walk(
  * MAX_FILES; `truncated` signals the cap was hit.
  */
 export async function listAllStorageFiles(): Promise<StorageListing> {
-  if (!(await requirePlatform())) return { files: [], buckets: [], truncated: false, error: "Forbidden" };
+  if (!(await requireAdmin())) return { files: [], buckets: [], truncated: false, error: "Forbidden" };
 
   const admin = createAdminClient();
   const { data: buckets, error } = await admin.storage.listBuckets();
@@ -111,7 +111,7 @@ export async function deleteStorageFile(
   bucket: string,
   path: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  if (!(await requirePlatform())) return { ok: false, error: "Forbidden" };
+  if (!(await requireAdmin())) return { ok: false, error: "Forbidden" };
   if (!bucket || !path) return { ok: false, error: "Bucket/path wajib diisi" };
 
   const admin = createAdminClient();

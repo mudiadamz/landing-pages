@@ -43,14 +43,3 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .env*.local
-
-# Local file storage (lib/backend/storage.ts)
-.storage/
-
-# Sisa lokal Supabase CLI (project-ref, pooler-url) — dipakai runbook cutover,
-# dihapus bersama project Supabase.
-/supabase/
-.deploy-state/
-
-# Deploy history on the server (scripts/deploy.sh)
-.deploy/

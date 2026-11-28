@@ -1,6 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Resend } from "resend";
-import { signingKey } from "@/lib/secrets";
 
 /**
  * Our own email verification, replacing Supabase's confirmation mail.
@@ -21,9 +20,9 @@ import { signingKey } from "@/lib/secrets";
 
 const TTL_MS = 24 * 60 * 60 * 1000;
 
-/** Signing key, never transmitted (lib/secrets.ts). */
+/** Same reasoning as lib/signup-guard: signing key, never transmitted. */
 function secret(): string | null {
-  return signingKey("email-verify");
+  return process.env.SIGNUP_FORM_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || null;
 }
 
 function sign(payload: string, key: string): string {
@@ -91,7 +90,7 @@ export async function sendVerificationEmail(opts: {
   const base = (
     opts.origin?.trim() ||
     process.env.NEXT_PUBLIC_SITE_URL ||
-    "http://localhost:3000"
+    "https://admuiux.com"
   ).replace(/\/$/, "");
   const link = `${base}/auth/verify-email?token=${encodeURIComponent(token)}`;
   const from = process.env.RESEND_FROM ?? "onboarding@resend.dev";
@@ -102,16 +101,16 @@ export async function sendVerificationEmail(opts: {
     await resend.emails.send({
       from,
       to: opts.to,
-      subject: "Verifikasi email Anda — Storefront",
+      subject: "Verifikasi email Anda — ADM.UIUX",
       html: `
         <h1>Verifikasi email</h1>
         <p>${greeting}</p>
         <p>Klik tombol di bawah untuk memastikan alamat email ini benar milik Anda.</p>
         <p><a href="${link}" style="display:inline-block;background:#111;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Verifikasi sekarang</a></p>
         <p style="color:#666;font-size:12px">Link berlaku 24 jam. Kalau tombol tidak jalan, buka link ini:<br>${link}</p>
-        <p style="color:#666;font-size:12px">Kalau Anda tidak membuat akun di Storefront, abaikan email ini.</p>
+        <p style="color:#666;font-size:12px">Kalau Anda tidak membuat akun di ADM.UIUX, abaikan email ini.</p>
         <hr>
-        <p style="color:#666;font-size:12px">Storefront — Produk &amp; Layanan</p>
+        <p style="color:#666;font-size:12px">ADM.UIUX — Landing Page &amp; Digital Assets</p>
       `,
     });
     return true;

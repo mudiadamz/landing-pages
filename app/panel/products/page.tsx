@@ -4,7 +4,6 @@ import { requestLocale } from "@/lib/i18n/request";
 import { Button } from "@/components/ui/button";
 import { canSellProducts } from "@/lib/actions/profiles";
 import { getLandingPagesForUser, getCategories } from "@/lib/actions/landing-pages";
-import { editingSite } from "@/lib/site-resolve";
 import { ProductList } from "../product-list";
 import { panelScope } from "@/lib/site-scope";
 import { SiteScopeCoverage } from "@/components/site-scope-coverage";
@@ -19,10 +18,9 @@ export default async function PanelPage() {
 
 async function SellerPanel() {
   const t = translator(await requestLocale());
-  const site = await editingSite();
   const [pages, categories, scope] = await Promise.all([
     getLandingPagesForUser(),
-    getCategories(site.business_id),
+    getCategories(),
     panelScope(),
   ]);
 
@@ -54,7 +52,7 @@ async function SellerPanel() {
 
       {pages.length === 0 ? (
         <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-8 sm:p-12 text-center shadow-sm">
-          <p className="text-sm text-[var(--muted)]">{t("panel.noProducts")}</p>
+          <p className="text-sm text-[var(--muted)]">{t("panel.noDigitalProducts")}</p>
           <div className="mt-4 flex justify-center">
             <Button size="md" href="/panel/product/new" className="gap-2 hover:opacity-90">
               {t("panel.createNewProduct")}

@@ -1,12 +1,10 @@
-import { createClient } from "@/lib/db/server";
+import { createClient } from "@/lib/supabase/server";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
 import { Button } from "@/components/ui/button";
 import { getCategories, getLandingPageForCheckout } from "@/lib/actions/landing-pages";
-import { currentSite } from "@/lib/site-resolve";
 import { TemplateHeader, TemplateFooter } from "@/lib/templates/chrome";
 import { PurchaseTracker } from "@/components/purchase-tracker";
-import { deliversFile, normalizeProductType } from "@/lib/product-type";
 
 // Matches the Button component's secondary + md variant, so the story reader
 // trigger sits inline with the other buttons.
@@ -20,14 +18,13 @@ export default async function CheckoutDonePage({ params, searchParams }: Props) 
   const t = translator(await requestLocale());
   const { slug } = await params;
   const { resultCode, merchantOrderId } = await searchParams;
-  const db = await createClient();
-  const site = await currentSite();
+  const supabase = await createClient();
   const [
     { data: { user } },
     categories,
   ] = await Promise.all([
-    db.auth.getUser(),
-    getCategories(site.business_id),
+    supabase.auth.getUser(),
+    getCategories(),
   ]);
 
   const success = resultCode === "00";
@@ -46,7 +43,7 @@ export default async function CheckoutDonePage({ params, searchParams }: Props) 
   // 403 until then. RLS lets a user read their own purchases.
   let hasPurchase = false;
   if (success && checkoutData && user) {
-    const { data: purchase } = await db
+    const { data: purchase } = await supabase
       .from("lp_purchases")
       .select("id")
       .eq("user_id", user.id)
@@ -90,15 +87,9 @@ export default async function CheckoutDonePage({ params, searchParams }: Props) 
               {t("checkout.paymentSuccess")}
             </h1>
             <p className="text-[var(--muted)] mb-6">
-              {/* "File Anda siap" is only true when there IS a file. For a
-                  service or a physical good the honest next line is that the
-                  seller now has the order — plus whatever they wrote about how
-                  it gets fulfilled. */}
-              {!hasPurchase
-                ? t("checkout.paymentProcessing")
-                : deliversFile(normalizeProductType(checkoutData?.product_type))
-                  ? t("checkout.filesReady")
-                  : checkoutData?.fulfillment_note?.trim() || t("checkout.orderReceived")}
+              {hasPurchase
+                ? t("checkout.filesReady")
+                : t("checkout.paymentProcessing")}
             </p>
           </>
         ) : (

@@ -1,16 +1,10 @@
 import { redirect } from "next/navigation";
-import { deniedPath } from "@/lib/panel-view";
-import { PanelSiteFilter } from "@/components/panel-site-filter";
 import Link from "next/link";
 import { getSalesOverview, type SalesOverview, type RecentSale } from "@/lib/actions/sales";
 import { getCustomers, type CustomerRow } from "@/lib/actions/admin";
 import { CustomerPurchasesButton } from "./customer-purchases";
 import { panelScope } from "@/lib/site-scope";
 import { SiteScopeCoverage } from "@/components/site-scope-coverage";
-import { EmptyState } from "@/components/ui/empty-state";
-import { OrderStatusControl } from "./order-status-control";
-import { ProductTypeBadge } from "@/components/order-status-badge";
-import { ShipTo } from "@/components/ship-to";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
 
@@ -55,7 +49,7 @@ function formatDate(s: string | null) {
 export default async function SalesPage() {
   const t = translator(await requestLocale());
   const [data, scope] = await Promise.all([getSalesOverview(), panelScope()]);
-  if (!data) redirect(deniedPath("sales"));
+  if (!data) redirect("/panel");
 
   // The customer directory is the admin's tool for withdrawing access, so it
   // only loads for the global view.
@@ -63,7 +57,6 @@ export default async function SalesPage() {
 
   return (
     <div className="space-y-6">
-      <PanelSiteFilter />
       <div>
         <h1 className="text-xl font-semibold tracking-tight">{t("panel.navSales")}</h1>
         <p className="mt-1 text-sm text-[var(--muted)]">
@@ -117,11 +110,6 @@ async function Summary({ data }: { data: SalesOverview }) {
         sub={t("sales.last30", { value: nf(data.sales30) })}
       />
       <Card label={t("analytics.product")} value={nf(data.productCount)} />
-      {/* Only when the shop actually has orders to work: a permanent "0 open"
-          card on a purely digital catalog is a box that never says anything. */}
-      {data.openOrders > 0 && (
-        <Card label={t("order.open")} value={nf(data.openOrders)} sub={t("order.openHint")} />
-      )}
       {data.scope === "global" ? (
         <Card label={t("panel.dashBuyers")} value={nf(data.buyerCount)} />
       ) : (
@@ -163,7 +151,7 @@ async function RecentSales({ rows }: { rows: RecentSale[] }) {
       </h2>
 
       {rows.length === 0 ? (
-        <EmptyState title={t("sales.noTransactions")} />
+        <Empty>{t("sales.noTransactions")}</Empty>
       ) : (
         <>
           <ul className="space-y-3 sm:hidden">
@@ -184,14 +172,6 @@ async function RecentSales({ rows }: { rows: RecentSale[] }) {
                   {r.method ? ` · ${r.method}` : ""}
                   {r.revoked && <RevokedTag />}
                 </p>
-                {r.productType !== "digital" && (
-                  <div className="mt-2 space-y-2">
-                    <OrderStatusControl purchaseId={r.id} status={r.fulfillment} />
-                    {r.productType === "physical" && (
-                      <ShipTo address={r.shipping} />
-                    )}
-                  </div>
-                )}
               </li>
             ))}
           </ul>
@@ -202,10 +182,9 @@ async function RecentSales({ rows }: { rows: RecentSale[] }) {
               t("panel.dashBuyers"),
               t("analytics.time"),
               t("panel.method"),
-              t("panel.orderStatus"),
               t("sales.amount"),
             ]}
-            align={["left", "left", "left", "left", "left", "right"]}
+            align={["left", "left", "left", "left", "right"]}
           >
             {rows.map((r) => (
               <tr
@@ -213,8 +192,7 @@ async function RecentSales({ rows }: { rows: RecentSale[] }) {
                 className="border-b border-[var(--border)] transition-colors last:border-0 hover:bg-[var(--background)]/30"
               >
                 <td className="px-4 py-3 font-medium text-foreground">
-                  <span className="mr-2">{r.productTitle}</span>
-                  <ProductTypeBadge type={r.productType} />
+                  {r.productTitle}
                   {r.revoked && <RevokedTag />}
                 </td>
                 <td className="px-4 py-3 text-sm text-[var(--muted)]">
@@ -222,21 +200,6 @@ async function RecentSales({ rows }: { rows: RecentSale[] }) {
                 </td>
                 <td className="px-4 py-3 text-sm text-[var(--muted)]">{formatDate(r.at)}</td>
                 <td className="px-4 py-3 text-sm text-[var(--muted)]">{r.method || "—"}</td>
-                <td className="px-4 py-3 text-sm">
-                  {/* A digital sale has no lifecycle to show — it was finished by
-                      the payment. A dash says that more honestly than a green
-                      "Selesai" chip on every row would. */}
-                  {r.productType === "digital" ? (
-                    <span className="text-[var(--muted)]">—</span>
-                  ) : (
-                    <div className="space-y-1.5">
-                      <OrderStatusControl purchaseId={r.id} status={r.fulfillment} />
-                      {r.productType === "physical" && (
-                        <ShipTo address={r.shipping} />
-                      )}
-                    </div>
-                  )}
-                </td>
                 <td className="px-4 py-3 text-right text-sm font-medium text-foreground">
                   {idr(r.amount)}
                 </td>
@@ -258,18 +221,7 @@ async function PerProduct({ data }: { data: SalesOverview }) {
       </h2>
 
       {data.products.length === 0 ? (
-        <EmptyState
-          title={t("sales.noProducts")}
-          description={t("sales.noProductsHint")}
-          action={
-            <Link
-              href="/panel/product/new"
-              className="rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-semibold text-[var(--primary-foreground)] transition-transform active:scale-95"
-            >
-              {t("panel.createNewProduct")}
-            </Link>
-          }
-        />
+        <Empty>{t("sales.noProducts")}</Empty>
       ) : (
         <>
           <ul className="space-y-3 sm:hidden">
@@ -341,7 +293,7 @@ async function Customers({ customers }: { customers: CustomerRow[] }) {
       </h2>
 
       {customers.length === 0 ? (
-        <EmptyState title={t("sales.noCustomers")} />
+        <Empty>{t("sales.noCustomers")}</Empty>
       ) : (
         <>
           <ul className="space-y-3 sm:hidden">
@@ -454,8 +406,16 @@ function Table({
 async function RevokedTag() {
   const t = translator(await requestLocale());
   return (
-    <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[0.6875rem] font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
+    <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
       {t("sales.revokedTag")}
     </span>
+  );
+}
+
+function Empty({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-8 text-center shadow-sm">
+      <p className="text-sm text-[var(--muted)]">{children}</p>
+    </div>
   );
 }

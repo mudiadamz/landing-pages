@@ -1,13 +1,9 @@
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { unstable_cache } from "next/cache";
-import { createAnonClient } from "@/lib/db/anon";
-import { createClient as createServerClient } from "@/lib/db/server";
-import { createAdminClient } from "@/lib/db/admin";
+import { createClient as createSupabaseJS } from "@supabase/supabase-js";
 import { PANEL_SITE_COOKIE } from "@/lib/panel-site";
-import { setBusinessContext } from "@/lib/backend/tenant";
 import { DEFAULT_LOCALE, normalizeLocale, type Locale } from "@/lib/i18n";
-import { DEFAULT_SKIN } from "@/lib/skin";
 
 /**
  * Which storefront is this request for?
@@ -39,7 +35,7 @@ export type Site = {
   template: string;
   /** Palette preset key; validated against lib/palette PALETTE_PRESETS. */
   palette: string;
-  /** Wide wordmark for the header. NULL = the Storefront mark. */
+  /** Wide wordmark for the header. NULL = the ADM.UIUX mark. */
   logo_url: string | null;
   /** Square mark: browser tab, PWA, iOS home screen, bio avatar. NULL = default. */
   icon_url: string | null;
@@ -47,22 +43,10 @@ export type Site = {
   active: boolean;
   /** UI language. Must be a Locale in lib/i18n; the DB CHECK keeps them in step. */
   locale: Locale;
-  /** Which Business owns this storefront (docs/plans/multi-business-saas.md). */
-  business_id: string | null;
-  /** Visual style: radius/depth/blur, independent of palette (lib/skin.ts). */
-  skin: string;
-  /**
-   * Kepemilikan domain terbukti (TXT di `_adm-verify.<host>`). NULL = belum.
-   *
-   * Dibaca `/api/tls-check`: sebuah domain yang belum terbukti tidak boleh
-   * memicu permintaan sertifikat, karena rate limit Let's Encrypt dihitung per
-   * akun dan itu dipakai bersama semua storefront.
-   */
-  verified_at: string | null;
 };
 
 const SITE_COLUMNS =
-  "id, host, name, tagline, description, category_ids, template, palette, skin, logo_url, icon_url, is_canonical, active, locale, business_id, verified_at";
+  "id, host, name, tagline, description, category_ids, template, palette, logo_url, icon_url, is_canonical, active, locale";
 
 /**
  * Used when lp_sites is empty or unreachable — a fresh database, or the migration
@@ -74,7 +58,7 @@ const SITE_COLUMNS =
 const FALLBACK_SITE: Site = {
   id: "",
   host: "",
-  name: "Storefront",
+  name: "ADM.UIUX",
   tagline: null,
   description: null,
   category_ids: [],
@@ -85,15 +69,13 @@ const FALLBACK_SITE: Site = {
   is_canonical: true,
   active: true,
   locale: DEFAULT_LOCALE,
-  business_id: null,
-  skin: DEFAULT_SKIN,
-  // The fallback is us, not a customer's domain; treating it as unverified
-  // would stop the canonical site renewing its own certificate.
-  verified_at: new Date(0).toISOString(),
 };
 
 function anonClient() {
-  return createAnonClient();
+  return createSupabaseJS(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+  );
 }
 
 /** "Resepku.com:3000" -> "resepku.com". Ports and case break host matching. */
@@ -163,7 +145,7 @@ async function safeCanonicalSite(): Promise<Site | null> {
   }
 }
 
-/** The host this request arrived on. Caddy forwards the real one (X-Forwarded-Host). */
+/** The host this request arrived on. Vercel forwards the real one. */
 export async function currentHost(): Promise<string> {
   const h = await headers();
   return normalizeHost(h.get("x-forwarded-host") ?? h.get("host"));
@@ -171,18 +153,15 @@ export async function currentHost(): Promise<string> {
 
 /**
  * The site serving this request. Falls back to the canonical site for any host
- * we don't recognise — localhost, a staging hostname, a domain pointed at us
+ * we don't recognise — preview deployments, *.vercel.app, a domain pointed at us
  * before it was added in the panel — and for a site that exists but is switched
  * off, so parking a domain never yields a broken page.
  */
 export async function currentSite(): Promise<Site> {
   const host = await currentHost();
   const match = host ? await safeSiteByHost(host) : null;
-  const site = match && match.active ? match : ((await safeCanonicalSite()) ?? FALLBACK_SITE);
-  // Thread this storefront's business into the request so the DB layer scopes to
-  // it (docs/plans/multi-business-saas.md).
-  setBusinessContext({ businessId: site.business_id });
-  return site;
+  if (match && match.active) return match;
+  return (await safeCanonicalSite()) ?? FALLBACK_SITE;
 }
 
 export async function currentSiteId(): Promise<string> {
@@ -223,7 +202,7 @@ export async function currentOrigin(): Promise<string> {
  * links are built outside any request.
  */
 export function canonicalOrigin(): string {
-  return (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
+  return (process.env.NEXT_PUBLIC_SITE_URL || "https://admuiux.com").replace(/\/$/, "");
 }
 
 /**
@@ -241,66 +220,17 @@ export function canonicalOrigin(): string {
  * that doesn't exist. Anything unknown falls back to the canonical site, which is
  * what the screens did before they could target anything else.
  */
-export const editingSite = cache(async (): Promise<Site> => {
-  const allowed = await listMemberSites();
-  const wanted = (await cookies()).get(PANEL_SITE_COOKIE)?.value?.trim();
-  // Dicocokkan dengan situs yang BOLEH dibuka, bukan dengan semua situs. Cookie
-  // ini dikirim browser: tanpa pencocokan itu, mengganti satu nilai di devtools
-  // adalah pintu masuk ke storefront orang lain. Situs yang tidak boleh
-  // dibuka jatuh ke situs pertama yang boleh — bukan ke kanonik, yang justru
-  // situs yang paling mungkin bukan miliknya.
-  let site = wanted ? allowed.find((s) => s.id === wanted) : undefined;
-  if (!site && allowed.length) site = allowed.find((s) => s.is_canonical) ?? allowed[0];
-  if (!site) {
-    // Bukan anggota situs mana pun (dan bukan platform admin). Panel tetap harus
-    // merender sesuatu — layar-layarnya punya gate sendiri.
-    const all = await listSites();
-    site = all.find((s) => s.is_canonical) ?? all[0] ?? FALLBACK_SITE;
-  }
-  setBusinessContext({ businessId: site.business_id });
-  return site;
-});
-
-/**
- * Situs yang boleh dibuka orang yang sedang login.
- *
- * Platform admin: semuanya. Selain itu: yang ada baris keanggotaannya
- * (fase 1 & 2 dari docs/plans/hierarchical-users.md).
- *
- * Sengaja di sini, bukan di lib/actions/profiles.ts: profiles.ts memanggil
- * editingSite(), jadi menaruhnya di sana membuat impor melingkar. Itu juga
- * alasan user & role dibaca langsung di bawah alih-alih lewat getProfile().
- */
-export const listMemberSites = cache(async (): Promise<Site[]> => {
+export async function editingSite(): Promise<Site> {
   const all = await listSites();
-  const db = await createServerClient();
-  const {
-    data: { user },
-  } = await db.auth.getUser();
-  if (!user) return [];
-
-  const admin = createAdminClient();
-  /*
-   * Situs yang punya urusan kerja dengan orang ini: yang dimiliki BUSINESS-nya.
-   *
-   * Satu sumber sekarang. Dulu ada dua lagi — keagenan situs (lp_site_agents)
-   * dan izin jual per situs (is_publisher) — dan keduanya hilang waktu peran
-   * dipangkas jadi empat: keanggotaan business sudah menjawab keduanya.
-   *
-   * Keanggotaan situs biasa tetap tidak masuk: "saya pernah beli di sini" bukan
-   * alasan membuka cakupan panel.
-   */
-  const [{ data: profile }, { data: memberships }] = await Promise.all([
-    admin.from("lp_profiles").select("is_platform").eq("id", user.id).maybeSingle(),
-    admin.from("lp_business_members").select("business_id").eq("user_id", user.id),
-  ]);
-  // Platform melihat semuanya: dia yang membuat situsnya, dan mengunci dirinya di
-  // luar domain yang baru dibuat adalah cara bodoh kehilangan akses.
-  if (profile?.is_platform) return all;
-
-  const myBusinesses = new Set((memberships ?? []).map((m) => m.business_id as string));
-  return all.filter((s) => !!s.business_id && myBusinesses.has(s.business_id));
-});
+  const wanted = (await cookies()).get(PANEL_SITE_COOKIE)?.value?.trim();
+  const match = wanted ? all.find((s) => s.id === wanted) : undefined;
+  return (
+    match ??
+    all.find((s) => s.is_canonical) ??
+    all[0] ??
+    FALLBACK_SITE
+  );
+}
 
 /**
  * Admin-facing list for the panel. NOT cached across requests — admins have to see

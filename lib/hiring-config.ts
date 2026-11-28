@@ -65,13 +65,11 @@ export type HiringContent = {
 };
 
 export const DEFAULT_HIRING: HiringContent = {
-  // Off by default: no demo vacancy or skill-test quiz on a fresh site. The
-  // /hiring link and pages stay hidden until turned on in /panel/hiring.
-  enabled: false,
+  enabled: true,
 
   metaTitle: "Hiring — Landing Page Creator",
   metaDescription:
-    "Bergabung dengan Storefront sebagai Landing Page Creator. Remote, fleksibel, dan kreatif.",
+    "Bergabung dengan ADM.UIUX sebagai Landing Page Creator. Remote, fleksibel, dan kreatif.",
 
   badge: "Open Position",
   title: "Landing Page Creator",
@@ -82,7 +80,7 @@ export const DEFAULT_HIRING: HiringContent = {
 
   scopeHeading: "Scope pekerjaan",
   scopeBody:
-    "Membuat landing page dari brief atau referensi. Output berupa file HTML/CSS/JS yang bersih, responsif, dan siap pakai. Landing page akan dipublikasikan di platform Storefront.",
+    "Membuat landing page dari brief atau referensi. Output berupa file HTML/CSS/JS yang bersih, responsif, dan siap pakai. Landing page akan dipublikasikan di platform ADM.UIUX.",
 
   requirementsHeading: "Kualifikasi",
   requirements: [
@@ -97,7 +95,7 @@ export const DEFAULT_HIRING: HiringContent = {
   benefits: [
     "Full remote — kerja dari mana saja",
     "Waktu fleksibel",
-    "Portofolio dipublikasikan di platform Storefront",
+    "Portofolio dipublikasikan di platform ADM.UIUX",
     "Support dan feedback langsung dari tim",
   ],
 

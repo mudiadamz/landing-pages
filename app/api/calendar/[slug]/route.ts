@@ -101,11 +101,11 @@ export async function GET(
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Storefront//Landing Pages//EN",
+    "PRODID:-//ADM.UIUX//Landing Pages//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
-    `UID:lp-${slug}-${start}@localhost`,
+    `UID:lp-${slug}-${start}@admuiux.com`,
     `DTSTAMP:${utcStamp(new Date())}`,
     `DTSTART:${start}`,
     end ? `DTEND:${end}` : null,
