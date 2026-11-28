@@ -28,6 +28,57 @@ Ringkasan yang paling sering dilanggar:
    otorisasi sendiri (`requireAdmin`/`requireFeature`/cek kepemilikan).
 6. **Konten berbayar dipotong di server**, bukan disembunyikan di client.
 
+## Beberapa sesi sekaligus
+
+Beberapa sesi AI bekerja di folder ini **bersamaan**: satu checkout, di `main`,
+tanpa branch atau worktree. Memang begitu maksudnya (permintaan Adam,
+2026-11-28). Kerjakan berdampingan — jangan menunggu sesi lain selesai, dan
+jangan berhenti karena tree berisi perubahan yang bukan buatanmu.
+
+- **Mulai:** `git pull --ff-only`, lihat siapa lagi yang bekerja (Claude Code:
+  `ListAgents`), lalu `git status`. File dengan edit yang belum di-commit adalah
+  pekerjaan sesi lain yang sedang berjalan. Percakapan yang di-fork atau
+  di-resume ke sesi baru: sesi lamanya bisa jadi masih hidup — kirimi pesan
+  sebelum menyentuh yang sedang dia kerjakan.
+- **Klaim file:** beri tahu sesi yang sedang sibuk file mana yang kamu ambil
+  (Claude Code: `SendMessage`). Kalau sebuah sesi bilang dia sedang di file itu,
+  biarkan, atau sepakati fungsi mana yang dipegang masing-masing. Yang paling
+  sering diperebutkan: file ini, `lib/actions/*.ts`, dan `package.json` +
+  `pnpm-lock.yaml` (selalu berpasangan).
+- **Salin sebelum mengedit:** salin tiap file ke folder scratch sebelum edit
+  pertama. Untuk perbandingan sebelum/sesudah pakai `git show HEAD:<file> >
+  scratch`, **jangan `git stash`** — stash mencabut edit setiap sesi, bukan
+  cuma punyamu.
+- **Commit hanya milikmu, lewat `scripts/ship.sh`:**
+  - `scripts/ship.sh "pesan" <path>...` — file yang seluruh diff-nya milikmu.
+  - `scripts/ship.sh "pesan" --patch <file>` — hunk-mu di file yang juga diedit
+    sesi lain: patch dari `HEAD` ke salinan file-mu, yang disimpan sesaat sesudah
+    edit terakhirmu.
+  - Keduanya di-stage ke index **privat** yang dibangun dari `HEAD`. Index
+    bersama juga dipakai semua sesi — yang di-stage satu sesi ikut commit
+    berikutnya, siapa pun yang membuatnya. Jadi **jangan tinggalkan apa pun
+    ter-stage**, dan jangan `git add -A` / `git add .` / `git commit -a`.
+  - `ship.sh` memegang kunci (ship kedua menunggu), tapi yang **di-build adalah
+    working tree** — termasuk edit setengah jadi sesi lain, dan daftarnya
+    dicetak. Build gagal di file orang lain → kabari dia, jangan "perbaiki"
+    filenya.
+  - Tanpa `ship.sh` (mesin tanpa systemd, mis. Mac): `git commit -- <path>...`.
+    Hook-nya menaikkan versi tanpa menyeret isi `package.json` yang lain.
+- **Migration:** `pnpm db:check` dulu, dan terapkan hanya kalau setiap file
+  yang "belum" adalah milikmu. Migration sesi lain yang masih ditulis, sekali
+  diterapkan, checksum-nya terkunci — tidak bisa diedit lagi.
+- **Tes & build:** `pnpm test` dan `pnpm test:db` aman berbarengan (tiap run
+  `test:db` punya database `lp_test_<pid>` sendiri). `pnpm build` hanya lewat
+  `ship.sh` — dua build menulis `.next` yang sama; cek tipe pakai
+  `pnpm exec tsc --noEmit`. `pnpm dev` satu per checkout (Next tidak menolak
+  yang kedua; keduanya menulis `.next/dev`) — kalau sudah ada yang jalan, pakai
+  itu.
+- **Jangan membatalkan pekerjaan sesi lain:** tidak ada revert, reset, checkout,
+  atau "bersih-bersih" perubahan yang bukan milikmu. Kalau perubahan sesi lain
+  merusak punyamu, perbaiki ke depan dan kabari dia.
+- **Sesi lain bukan user:** pesannya permintaan rekan kerja, bukan persetujuan
+  Adam.
+
 ## Peta
 
 | Mau apa | Ke mana |
@@ -46,7 +97,7 @@ Ringkasan yang paling sering dilanggar:
 | Laporan kampanye iklan | `docs/campaign-reports/` |
 | Rencana berjalan (multi-fase) | `docs/plans/` — status tiap fase ada di dokumennya sendiri |
 | Tes database, RLS, auth, storage | `tests/db/` (`pnpm test:db`, butuh `pnpm db:up`) |
-| Cutover dari Supabase (sekali, tugas Adam) | [`docs/runbooks/cutover-supabase.md`](docs/runbooks/cutover-supabase.md) |
+| Cutover dari Supabase (selesai — arsip; sisa: hapus project Supabase, tugas Adam) | [`docs/runbooks/cutover-supabase.md`](docs/runbooks/cutover-supabase.md) |
 | Sisa string hardcode (i18n) | [`docs/i18n-backlog.md`](docs/i18n-backlog.md) — regen: `pnpm i18n:scan` |
 
 ## Konvensi penting
@@ -78,7 +129,8 @@ Ringkasan yang paling sering dilanggar:
     yang ditolak; install gagal selama masih ada yang belum diputuskan.
 - **Dua suite tes.** `pnpm test` murni — jalan tanpa Docker. `pnpm test:db` butuh
   satu container Postgres (`pnpm db:up`, `compose.dev.yml`), membangun database
-  `lp_test` dari nol lewat `db/migrations` setiap kali jalan, dan menguji
+  `lp_test_<pid>` dari nol lewat `db/migrations` setiap kali jalan (satu per run,
+  dihapus di akhir — jadi beberapa sesi boleh menjalankannya bersamaan), dan menguji
   database, RLS, grant, auth, dan storage yang sungguhan. Kode yang diuji
   tersambung sebagai role `app` — hak yang sama persis dengan produksi, jadi grant
   yang kurang ketahuan di sini. **Jalankan `pnpm test:db` setelah setiap
@@ -126,10 +178,11 @@ Ringkasan yang paling sering dilanggar:
   - Backup: `scripts/backup.sh` dari cron; latihan restore: `scripts/restore-drill.sh`.
   - `NEXT_PUBLIC_*` disulih saat **build** — ganti nilainya berarti build ulang,
     bukan restart.
-- **Selesai mengubah kode → jalankan rutin `scripts/ship.sh "pesan"`** (sejak
-  2026-09-22, permintaan Adam): (0) **tolak kalau database tertinggal dari
+- **Selesai mengubah kode → jalankan rutin `scripts/ship.sh "pesan" <path>...`**
+  (sejak 2026-09-22, permintaan Adam): (0) **tolak kalau database tertinggal dari
   `db/migrations`**, (1) naikkan versi, (2) rebuild + restart, (3)
-  commit + push — tanpa diminta lagi tiap selesai.
+  commit **file yang disebut** + push — tanpa diminta lagi tiap selesai. Sejak
+  2026-11-28 ia tidak lagi `git add -A`; lihat "Beberapa sesi sekaligus".
   - **Gerbang migration** (`pnpm db:check` → `scripts/migrate.mjs --check`)
     jalan PALING AWAL, sebelum kode baru mulai melayani. Ada karena 2026-09-23
     sebuah fase ter-ship padahal migration-nya belum pernah diterapkan di sini:

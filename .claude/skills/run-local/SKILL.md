@@ -66,7 +66,8 @@ docker compose -f compose.dev.yml exec db psql -U postgres -d lp
 
 A `git pull` does not move the database; after pulling a new migration, run
 `pnpm db:migrate`. `pnpm test:db` is independent of all this: it drops and
-rebuilds its own `lp_test` database on the same server every run.
+builds its own `lp_test_<pid>` database on the same server every run, and
+drops it at the end — one per run, so parallel sessions don't collide.
 
 ## 3. Use 127.0.0.1, never localhost
 

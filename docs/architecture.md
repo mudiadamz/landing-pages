@@ -208,7 +208,8 @@ karena **alat ukurnya** yang bohong, bukan kodenya. Aturannya:
 **Test otomatis: dua suite.** `pnpm test` (`tests/*.test.ts`) menguji fungsi
 murni dan berkas — tanpa database, tanpa jaringan. `pnpm test:db`
 (`tests/db/`) jalan di atas satu container Postgres (`compose.dev.yml`),
-membangun database `lp_test` dari `db/migrations` setiap kali, dan menguji RLS,
+membangun database `lp_test_<pid>` dari `db/migrations` setiap kali (satu per run,
+jadi dua sesi boleh menjalankannya bersamaan), dan menguji RLS,
 grant, trigger, auth, storage, dan runner migration sungguhan — kode yang diuji
 tersambung sebagai role `app`, hak yang sama dengan produksi. Tidak ada suite
 e2e browser atau gateway pembayaran, dan tidak perlu diusulkan: itu lambat,

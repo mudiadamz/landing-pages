@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Auto-increment the semver PATCH in package.json on every commit, and stage the
-# change so it rides along in the same commit. Wired via `core.hooksPath`
+# Auto-increment the semver PATCH in package.json on every commit. The bump is
+# written straight into the index (scripts/bump-version.mjs), so it rides along
+# in the same commit WITHOUT staging anything else that is in package.json —
+# another session's uncommitted edits there stay out. Wired via `core.hooksPath`
 # (set by the package.json "prepare" script, or manually:
 #   git config core.hooksPath .githooks
 #
@@ -16,4 +18,3 @@ fi
 # Resolve repo root so the hook works from any subdirectory.
 ROOT="$(git rev-parse --show-toplevel)"
 node "$ROOT/scripts/bump-version.mjs"
-git add "$ROOT/package.json"

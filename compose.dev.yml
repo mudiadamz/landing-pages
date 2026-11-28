@@ -3,7 +3,7 @@
 #
 #   docker compose -f compose.dev.yml up -d
 #   pnpm db:migrate --seed   # terapkan db/migrations (+ contoh data) ke database dev
-#   pnpm test:db             # membuat database lp_test sendiri, dari nol
+#   pnpm test:db             # membuat database lp_test_<pid> sendiri, dari nol
 #
 # Port 54329, bukan 5432: tidak bertabrakan dengan Postgres lain di mesin ini.
 name: lp-dev

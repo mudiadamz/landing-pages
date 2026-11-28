@@ -51,7 +51,8 @@ STORAGE_ROOT=.storage          # file unggahan, di-gitignore
   authentication failed for user app" = `APP_DB_PASSWORD` belum diterapkan —
   jalankan `pnpm db:migrate` lagi.
 - **Tes** (`pnpm test:db`) memakai server yang sama tapi membangun database
-  `lp_test` sendiri dari nol setiap kali jalan.
+  `lp_test_<pid>` sendiri dari nol setiap kali jalan, dan menghapusnya di akhir —
+  satu per run, jadi beberapa sesi boleh menjalankannya bersamaan.
 
 ### Auth providers
 

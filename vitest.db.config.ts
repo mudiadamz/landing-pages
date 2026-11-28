@@ -4,7 +4,8 @@ import tsconfigPaths from "vite-tsconfig-paths";
 /**
  * Tests that talk to a real Postgres — plain postgres:17, the container in
  * compose.dev.yml (:54329). Run with `pnpm test:db` after `pnpm db:up`; the
- * global setup builds a fresh `lp_test` database from db/migrations each run.
+ * global setup builds a fresh `lp_test_<pid>` database from db/migrations each run
+ * and drops it at the end — one per run, so two sessions can run it at once.
  *
  * Why this exists at all: the pure suite (`pnpm test`) stayed green through a
  * migration that broke every signup, because not one of its tests touched a

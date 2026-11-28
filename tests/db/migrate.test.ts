@@ -15,6 +15,11 @@ let dir: string;
 let url: string;
 let admin: pg.Client;
 
+// Suffixed with the run, like global-setup's own database: two runs at once
+// (sessions sharing this checkout) must not drop each other's scratch database.
+const MIGRATE_DB = `lp_migrate_test_${inject("runId")}`;
+const GATE_DB = `lp_gate_test_${inject("runId")}`;
+
 const quiet = { log: () => undefined };
 const write = (name: string, sql: string) => writeFileSync(path.join(dir, name), sql);
 async function tables(): Promise<string[]> {
@@ -29,15 +34,15 @@ beforeAll(async () => {
   dir = mkdtempSync(path.join(tmpdir(), "lp-migrate-"));
   admin = new pg.Client({ connectionString: inject("dbUrl") });
   await admin.connect();
-  await admin.query("drop database if exists lp_migrate_test with (force)");
-  await admin.query("create database lp_migrate_test");
+  await admin.query(`drop database if exists ${MIGRATE_DB} with (force)`);
+  await admin.query(`create database ${MIGRATE_DB}`);
   const u = new URL(inject("dbUrl"));
-  u.pathname = "/lp_migrate_test";
+  u.pathname = `/${MIGRATE_DB}`;
   url = u.toString();
 });
 
 afterAll(async () => {
-  await admin.query("drop database if exists lp_migrate_test with (force)");
+  await admin.query(`drop database if exists ${MIGRATE_DB} with (force)`);
   await admin.end();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -82,15 +87,15 @@ describe("statusOnly — the ship.sh gate", () => {
 
   beforeAll(async () => {
     gateDir = mkdtempSync(path.join(tmpdir(), "lp-gate-"));
-    await admin.query("drop database if exists lp_gate_test with (force)");
-    await admin.query("create database lp_gate_test");
+    await admin.query(`drop database if exists ${GATE_DB} with (force)`);
+    await admin.query(`create database ${GATE_DB}`);
     const u = new URL(inject("dbUrl"));
-    u.pathname = "/lp_gate_test";
+    u.pathname = `/${GATE_DB}`;
     gateUrl = u.toString();
   });
 
   afterAll(async () => {
-    await admin.query("drop database if exists lp_gate_test with (force)");
+    await admin.query(`drop database if exists ${GATE_DB} with (force)`);
     rmSync(gateDir, { recursive: true, force: true });
   });
 

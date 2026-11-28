@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# After the commit: bring the real index's package.json version up to HEAD's.
+#
+# `git commit <paths>` — the way to commit only your own files while other
+# sessions have edits in this checkout — runs pre-commit against a TEMPORARY
+# index. The version bump lands in the commit, but the real index keeps the old
+# version, and `git status` shows `MM package.json`: a staged change undoing the
+# bump, waiting to ride along in the next commit. Only the version value is
+# touched (scripts/bump-version.mjs --sync-index); a plain `git commit` already
+# left the index in step, so this is a no-op there.
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+node "$ROOT/scripts/bump-version.mjs" --sync-index
