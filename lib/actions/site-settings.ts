@@ -4,19 +4,30 @@ import { unstable_cache, updateTag, revalidateTag, revalidatePath } from "next/c
 import { DEFAULT_SOCIAL_URLS, normalizeSocialUrls, type SocialUrls } from "@/lib/social";
 import { createClient as createSupabaseJS } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
-import { requireFeature, requireAdmin } from "./profiles";
+import { requireFeature, requireAdmin, requireSiteAdmin } from "./profiles";
 import { normalizeRolePermissions, type RolePermissions } from "@/lib/role-permissions";
 import { DEFAULT_HERO, normalizeHero, type HeroConfig } from "@/lib/hero-config";
 import { DEFAULT_CONTENT, normalizeContent, type SiteContent } from "@/lib/content-config";
 import { DEFAULT_LEGAL, normalizeLegal, type LegalContent } from "@/lib/legal-config";
 import { DEFAULT_HIRING, normalizeHiring, type HiringContent } from "@/lib/hiring-config";
-import { normalizeTracking, normalizeGtmId, type TrackingConfig } from "@/lib/tracking-config";
+import {
+  normalizeTracking,
+  normalizeGtmId,
+  normalizeTawkPropertyId,
+  normalizeTawkWidgetId,
+  parseTawkEmbed,
+  tawkEnabled,
+  type TrackingConfig,
+} from "@/lib/tracking-config";
 import { DEFAULT_PALETTE, normalizePalette, type PaletteConfig } from "@/lib/palette";
 import {
+  DEFAULT_PLAN_META,
   DEFAULT_PLAN_PRICES,
+  normalizePlanMeta,
   normalizePlanPrices,
   normalizePlanLimitsOverrides,
   type PlanLimitsOverrides,
+  type PlanMeta,
   type PlanPrices,
 } from "@/lib/plans";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -27,7 +38,7 @@ import {
   type PopupBanner,
 } from "@/lib/popup-config";
 import { POPUP_MAX_BYTES, readWebpHeader } from "@/lib/webp";
-import { canonicalSiteId, currentSiteId } from "@/lib/site-resolve";
+import { canonicalSiteId, currentSiteId, editingSite } from "@/lib/site-resolve";
 import { sanitizePageHtml } from "@/lib/page-html";
 
 const CUSTOM_JS_KEY = "custom_js";
@@ -42,24 +53,28 @@ const OTHER_LINKS_KEY = "other_links";
 const SOCIAL_KEY = "social_links";
 const PLAN_PRICES_KEY = "plan_prices";
 const PLAN_LIMITS_KEY = "plan_limits";
+const PLAN_META_KEY = "plan_meta";
 
 /* Role-based feature access (edited at /panel/roles). The cached reader lives in
  * lib/actions/profiles.ts (getRolePermissions); this is the admin-only writer. */
 export async function updateRolePermissions(
   perms: RolePermissions,
+  siteId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const isAdmin = await requireAdmin();
-  if (!isAdmin) return { ok: false, error: "Akses ditolak." };
+  // Per-situs sejak fase 6: admin sebuah situs mengatur delegasi DI SITUS ITU.
+  // Komentar lama di sini menyebut "not per-site, panel hanya di domain kanonik"
+  // — itu benar sampai ada admin situs, dan komentar yang salah lebih buruk
+  // daripada tidak ada.
+  const target = siteId ?? (await editingSite()).id;
+  if (!(await requireSiteAdmin(target))) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizeRolePermissions(perms);
   const supabase = await createClient();
-  // Not per-site: who may do what is a property of the panel, which only the
-  // canonical domain serves.
   const { error } = await supabase
     .from("lp_site_settings")
     .upsert(
       {
-        site_id: await canonicalSiteId(),
+        site_id: target,
         key: ROLE_PERMS_KEY,
         value: JSON.stringify(clean),
         updated_at: new Date().toISOString(),
@@ -409,7 +424,9 @@ export async function updateOtherLinks(
   links: OtherLink[],
   siteId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
+  // Situs yang dikirim pemanggil, bukan yang sedang dilihat: siteId datang dari
+  // klien, jadi gate-nya harus menjaga situs ITU (fase 3).
+  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizeOtherLinks(links);
   const supabase = await createClient();
@@ -482,7 +499,9 @@ export async function updateSocialUrls(
   urls: SocialUrls,
   siteId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
+  // Situs yang dikirim pemanggil, bukan yang sedang dilihat: siteId datang dari
+  // klien, jadi gate-nya harus menjaga situs ITU (fase 3).
+  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizeSocialUrls(urls);
   const supabase = await createClient();
@@ -556,13 +575,14 @@ export async function updateCustomJs(
   return { ok: true };
 }
 
-/* Tracking tags (Google Tag Manager). Stored as JSON under key "tracking";
- * falls back to the NEXT_PUBLIC_GTM_ID env var when nothing is saved so the id
- * can be configured either in the panel or in Vercel. See lib/tracking-config.ts. */
+/* Tracking tags: Google Tag Manager + the Tawk.to live chat. Stored as JSON under
+ * key "tracking"; each id falls back to its env var when nothing is saved, so it
+ * can be configured either in the panel or in the build's env. See
+ * lib/tracking-config.ts. */
 
 const readTracking = unstable_cache(
   async (siteId: string): Promise<TrackingConfig> => {
-    const envFallback = normalizeGtmId(process.env.NEXT_PUBLIC_GTM_ID);
+    const fromEnv = envTracking();
     try {
       const supabase = createSupabaseJS(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -574,16 +594,37 @@ const readTracking = unstable_cache(
         .eq("site_id", siteId)
         .eq("key", TRACKING_KEY)
         .maybeSingle();
-      if (!data?.value) return { gtmId: envFallback };
+      if (!data?.value) return fromEnv;
       const cfg = normalizeTracking(JSON.parse(data.value as string));
-      return { gtmId: cfg.gtmId || envFallback };
+      return {
+        gtmId: cfg.gtmId || fromEnv.gtmId,
+        // The chat falls back as a PAIR. Taking the saved property id and the
+        // env widget id would build an embed URL that belongs to neither.
+        ...(tawkEnabled(cfg)
+          ? { tawkPropertyId: cfg.tawkPropertyId, tawkWidgetId: cfg.tawkWidgetId }
+          : { tawkPropertyId: fromEnv.tawkPropertyId, tawkWidgetId: fromEnv.tawkWidgetId }),
+      };
     } catch {
-      return { gtmId: envFallback };
+      return fromEnv;
     }
   },
   ["tracking-config"],
   { revalidate: 120, tags: ["tracking-config"] },
 );
+
+/**
+ * What the environment says, when the database says nothing.
+ *
+ * NOT exported: this module is "use server", so everything it exports has to be
+ * an async function (see docs/architecture.md I5).
+ */
+function envTracking(): TrackingConfig {
+  return normalizeTracking({
+    gtmId: process.env.NEXT_PUBLIC_GTM_ID,
+    tawkPropertyId: process.env.NEXT_PUBLIC_TAWK_PROPERTY_ID,
+    tawkWidgetId: process.env.NEXT_PUBLIC_TAWK_WIDGET_ID,
+  });
+}
 
 /** Per-site: a niche storefront usually wants its own GTM container. */
 export async function getTracking(siteId?: string): Promise<TrackingConfig> {
@@ -594,8 +635,9 @@ export async function updateTracking(
   config: TrackingConfig,
   siteId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const isAdmin = await requireAdmin();
-  if (!isAdmin) return { ok: false, error: "Akses ditolak." };
+  // Situs yang dikirim pemanggil, bukan yang sedang dilihat: siteId datang dari
+  // klien, jadi gate-nya harus menjaga situs ITU (fase 3).
+  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
 
   // Reject a non-empty id that doesn't look like a GTM container.
   const gtmId = normalizeGtmId(config.gtmId);
@@ -603,7 +645,26 @@ export async function updateTracking(
     return { ok: false, error: "ID GTM tidak valid. Format: GTM-XXXXXXX." };
   }
 
-  const clean = normalizeTracking({ gtmId });
+  // One field, two ids: the admin may paste either the embed URL from Tawk's
+  // snippet or the property id on its own.
+  const pasted = config.tawkPropertyId?.trim() ?? "";
+  const fromUrl = parseTawkEmbed(pasted);
+  const tawkPropertyId = fromUrl ? fromUrl.propertyId : normalizeTawkPropertyId(pasted);
+  const tawkWidgetId = fromUrl
+    ? fromUrl.widgetId
+    : normalizeTawkWidgetId(config.tawkWidgetId);
+
+  if (pasted && !tawkPropertyId) {
+    return {
+      ok: false,
+      error: "Property ID Tawk tidak valid — 24 karakter hex, atau tempel URL embed-nya.",
+    };
+  }
+  if (tawkPropertyId && !tawkWidgetId) {
+    return { ok: false, error: "Widget ID Tawk wajib diisi juga." };
+  }
+
+  const clean = normalizeTracking({ gtmId, tawkPropertyId, tawkWidgetId });
   const supabase = await createClient();
   const { error } = await supabase
     .from("lp_site_settings")
@@ -734,7 +795,9 @@ export async function updatePopupBanner(
   config: PopupBanner,
   siteId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
+  // Situs yang dikirim pemanggil, bukan yang sedang dilihat: siteId datang dari
+  // klien, jadi gate-nya harus menjaga situs ITU (fase 3).
+  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizePopup(config);
   const supabase = await createClient();
@@ -879,7 +942,9 @@ export async function updatePlanPrices(
   prices: PlanPrices,
   siteId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
+  // Situs yang dikirim pemanggil, bukan yang sedang dilihat: siteId datang dari
+  // klien, jadi gate-nya harus menjaga situs ITU (fase 3).
+  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizePlanPrices(prices);
   const supabase = await createClient();
@@ -952,7 +1017,9 @@ export async function updatePlanLimits(
   overrides: PlanLimitsOverrides,
   siteId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
+  // Situs yang dikirim pemanggil, bukan yang sedang dilihat: siteId datang dari
+  // klien, jadi gate-nya harus menjaga situs ITU (fase 3).
+  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
 
   const clean = normalizePlanLimitsOverrides(overrides);
   const supabase = await createClient();
@@ -971,6 +1038,76 @@ export async function updatePlanLimits(
     return { ok: false, error: "Gagal menyimpan." };
   }
   revalidateTag("plan-limits", "max");
+  revalidatePath("/upgrade");
+  return { ok: true };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Plan metadata: what the tiers are CALLED, and which ones a visitor sees     */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Names, one-liners and visibility per tier, plus the master switch.
+ *
+ * Separate from the limits and the prices because it answers a different
+ * question — those two say what a tier IS WORTH, this one says what it is CALLED
+ * and whether anyone is shown it at all. A storefront can rename Pro to "Sakti"
+ * without touching a single number.
+ */
+const readPlanMeta = unstable_cache(
+  async (siteId: string): Promise<PlanMeta> => {
+    try {
+      const supabase = createSupabaseJS(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      );
+      const { data } = await supabase
+        .from("lp_site_settings")
+        .select("value")
+        .eq("site_id", siteId)
+        .eq("key", PLAN_META_KEY)
+        .maybeSingle();
+      if (!data?.value) return DEFAULT_PLAN_META;
+      return normalizePlanMeta(JSON.parse(data.value as string));
+    } catch {
+      // The shipped names and the shipped visibility. A failed read must not
+      // silently take a storefront's pricing page off the air.
+      return DEFAULT_PLAN_META;
+    }
+  },
+  ["plan-meta"],
+  { revalidate: 120, tags: ["plan-meta"] },
+);
+
+export async function getPlanMeta(siteId?: string): Promise<PlanMeta> {
+  return readPlanMeta(siteId ?? (await currentSiteId()));
+}
+
+export async function updatePlanMeta(
+  meta: PlanMeta,
+  siteId?: string,
+): Promise<{ ok: boolean; error?: string }> {
+  // Situs yang dikirim pemanggil, bukan yang sedang dilihat: siteId datang dari
+  // klien, jadi gate-nya harus menjaga situs ITU (fase 3).
+  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
+
+  const clean = normalizePlanMeta(meta);
+  const supabase = await createClient();
+  const { error } = await supabase.from("lp_site_settings").upsert(
+    {
+      site_id: siteId ?? (await currentSiteId()),
+      key: PLAN_META_KEY,
+      value: JSON.stringify(clean),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "site_id,key" },
+  );
+
+  if (error) {
+    console.error("updatePlanMeta error:", error);
+    return { ok: false, error: "Gagal menyimpan." };
+  }
+  revalidateTag("plan-meta", "max");
   revalidatePath("/upgrade");
   return { ok: true };
 }

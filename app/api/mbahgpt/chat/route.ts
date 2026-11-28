@@ -25,8 +25,15 @@ import { UpstreamError, parseDelta, streamChat, toSources, type ChatMessage, typ
 import { contextBlock, expandQuery, runSearch, shouldSearch, stripWebPrefix } from "@/lib/mbahgpt/web-search";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
-import { effectivePlan, resolvePlanLimits, withinLimit, PLANS, type PlanLimits } from "@/lib/plans";
-import { getPlanLimits } from "@/lib/actions/site-settings";
+import {
+  effectivePlan,
+  resolvePlanLimits,
+  resolvePlanMeta,
+  visiblePlanKeys,
+  withinLimit,
+  type PlanLimits,
+} from "@/lib/plans";
+import { getPlanLimits, getPlanMeta } from "@/lib/actions/site-settings";
 import { chatMessagesUsed } from "@/lib/mbahgpt/quota";
 
 /**
@@ -83,8 +90,13 @@ function sse(obj: unknown): Uint8Array {
   return encoder.encode(`data: ${JSON.stringify(obj)}\n\n`);
 }
 
-function fail(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status });
+/**
+ * `upgrade` marks the refusals a bigger plan would have allowed, so the client
+ * can offer the way out beside the message instead of leaving the reader to
+ * work out that "quota spent" is something they can do anything about.
+ */
+function fail(message: string, status: number, opts: { upgrade?: boolean } = {}) {
+  return NextResponse.json({ error: message, ...(opts.upgrade ? { upgrade: true } : {}) }, { status });
 }
 
 /** A bound translator, for the messages this route sends back. */
@@ -124,11 +136,13 @@ export async function POST(req: NextRequest) {
    * Read once, here, and threaded down — not read again inside the stream, where a
    * second lookup could disagree with the one the quota was checked against.
    */
-  const [{ data: profile }, overrides] = await Promise.all([
+  const [{ data: profile }, overrides, meta] = await Promise.all([
     supabase.from("lp_profiles").select("plan, plan_expires_at").eq("id", user.id).maybeSingle(),
     // Per storefront: what Pro is worth is decided by the domain the visitor is
     // on, because that is whose model bill it lands on.
     getPlanLimits(),
+    // What the tiers are CALLED here, and whether this domain offers any.
+    getPlanMeta(),
   ]);
   const plan = effectivePlan(profile?.plan, profile?.plan_expires_at ?? null);
   const limits = resolvePlanLimits(plan, overrides);
@@ -138,9 +152,9 @@ export async function POST(req: NextRequest) {
   const fileCap = Math.min(MAX_FILES, limits.chatMaxFiles);
   if (uploads.length > fileCap) return fail(t("chat.maxFiles", { count: fileCap }), 400);
 
-  // Files were uploaded straight to Storage by the browser (Server Actions and
-  // route bodies are capped at ~4.5 MB on Vercel), so what arrives here is a set
-  // of paths. Two things are checked: the path is inside this user's own folder,
+  // Files were uploaded straight to Storage by the browser (see
+  // lib/upload-client.ts), so what arrives here is a set of paths rather than
+  // bytes. Two things are checked: the path is inside this user's own folder,
   // and the type is one the model can actually be given. The byte ceiling that is
   // really ENFORCED is the bucket's own file_size_limit — `size` below is what the
   // browser claimed, and it is used for the running total and the UI only.
@@ -174,8 +188,15 @@ export async function POST(req: NextRequest) {
   const spent = await chatMessagesUsed(supabase, user.id);
   if (!withinLimit(spent, limits.chatMessagesPerDay)) {
     return fail(
-      t("chat.quotaSpent", { plan: PLANS[plan].label, limit: limits.chatMessagesPerDay ?? 0 }),
+      t("chat.quotaSpent", {
+        plan: resolvePlanMeta(plan, meta).label,
+        limit: limits.chatMessagesPerDay ?? 0,
+      }),
       429,
+      // Only where there is something to upgrade TO. On a storefront that shows
+      // no tiers the wall is still a wall, but pointing at a page that 404s
+      // would make it a worse one.
+      { upgrade: visiblePlanKeys(meta).length > 0 },
     );
   }
 

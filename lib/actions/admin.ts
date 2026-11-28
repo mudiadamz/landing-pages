@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { editingSite } from "@/lib/site-resolve";
+import { canSellOnSite } from "@/lib/site-membership";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireFeature, getProfile } from "./profiles";
+import { requireFeature, getProfile, currentSiteStanding } from "./profiles";
 
 export type Stats = {
   totalLandingPages: number;
@@ -16,7 +18,7 @@ export type CustomerRow = {
   id: string;
   full_name: string | null;
   email: string | null;
-  role: string;
+  account_type: string;
   /** Everything they own, revoked included — this is their buying history. */
   purchase_count: number;
   /** How many of those an admin has since taken access to. */
@@ -40,7 +42,11 @@ export async function getStats(): Promise<Stats | null> {
     supabase.from("lp_purchases").select("user_id"),
   ]);
 
-  const uniqueBuyers = new Set((buyersRes.data ?? []).map((r) => r.user_id));
+  // Deleted accounts leave their purchases behind with a NULL user_id. Counting
+  // those would report every deleted buyer as one shared customer.
+  const uniqueBuyers = new Set(
+    (buyersRes.data ?? []).map((r) => r.user_id).filter((id): id is string => !!id),
+  );
 
   return {
     totalLandingPages: pagesRes.count ?? 0,
@@ -69,15 +75,22 @@ export async function getCustomers(): Promise<CustomerRow[]> {
   const lastPurchaseMap = new Map<string, string>();
 
   purchases.forEach((p) => {
+    // A sale whose buyer was deleted has no customer row to show — it still
+    // counts as revenue in getStats, but this list is people.
+    if (!p.user_id) return;
     countMap.set(p.user_id, (countMap.get(p.user_id) ?? 0) + 1);
     if (p.revoked_at) revokedMap.set(p.user_id, (revokedMap.get(p.user_id) ?? 0) + 1);
     if (!lastPurchaseMap.has(p.user_id)) lastPurchaseMap.set(p.user_id, p.purchased_at);
   });
 
   const buyerIds = [...countMap.keys()];
+  // lp_profiles, not lp_site_members: names and emails live on the person,
+  // and lp_site_members has none of these columns. The wrong table used to
+  // make this query fail — silently, since the error is not read — and every
+  // customer rendered nameless.
   const { data: profiles } = await supabase
     .from("lp_profiles")
-    .select("id, full_name, email, role")
+    .select("id, full_name, email, account_type")
     .in("id", buyerIds);
 
   const profileMap = new Map((profiles ?? []).map((p) => [p.id, p]));
@@ -88,7 +101,7 @@ export async function getCustomers(): Promise<CustomerRow[]> {
       id: uid,
       full_name: p?.full_name ?? null,
       email: p?.email ?? null,
-      role: p?.role ?? "customer",
+      account_type: p?.account_type ?? "customer",
       purchase_count: countMap.get(uid) ?? 0,
       revoked_count: revokedMap.get(uid) ?? 0,
       last_purchase_at: lastPurchaseMap.get(uid) ?? null,
@@ -126,7 +139,9 @@ export type PublisherStats = {
  */
 export async function getMyProductStats(): Promise<PublisherStats | null> {
   const profile = await getProfile();
-  if (!profile || (profile.role !== "admin" && profile.role !== "publisher")) return null;
+  // Company & Agent selalu; publisher hanya untuk situs tempat izinnya berlaku.
+  const standing = await currentSiteStanding();
+  if (!profile || !canSellOnSite(standing)) return null;
 
   const supabase = createAdminClient();
   const { data: pages } = await supabase
@@ -204,14 +219,28 @@ export async function getPublisherApplications(): Promise<PublisherApplication[]
   const isAdmin = await requireFeature("users");
   if (!isAdmin) return [];
 
+  // Pengajuan situs INI saja. Sejak model account_type, pengajuan itu milik
+  // pasangan (orang, situs) — daftar lintas situs akan menampilkan orang yang
+  // bukan urusan Agent ini.
+  const site = await editingSite();
   const supabase = createAdminClient();
   const { data, error } = await supabase
-    .from("lp_profiles")
-    .select("id, full_name, email, publisher_applied_at, publisher_ktp_path, publisher_selfie_path, publisher_real_name, publisher_display_name, publisher_address, publisher_bank_name, publisher_bank_holder, publisher_bank_account, publisher_terms_accepted_at")
+    .from("lp_site_members")
+    .select(
+      "user_id, publisher_applied_at, publisher_ktp_path, publisher_selfie_path, publisher_real_name, publisher_display_name, publisher_address, publisher_bank_name, publisher_bank_holder, publisher_bank_account, publisher_terms_accepted_at",
+    )
+    .eq("site_id", site.id)
     .eq("publisher_status", "pending")
     .order("publisher_applied_at", { ascending: true });
 
-  if (error) return [];
+  if (error || !data?.length) return [];
+
+  // Nama & email tetap di profil: itu milik orangnya, bukan milik pengajuan.
+  const { data: profiles } = await supabase
+    .from("lp_profiles")
+    .select("id, full_name, email")
+    .in("id", data.map((r) => r.user_id));
+  const byId = new Map((profiles ?? []).map((p) => [p.id as string, p]));
 
   const sign = async (path: string | null) => {
     if (!path) return null;
@@ -222,10 +251,10 @@ export async function getPublisherApplications(): Promise<PublisherApplication[]
   };
 
   return Promise.all(
-    (data ?? []).map(async (r) => ({
-      id: r.id,
-      full_name: r.full_name ?? null,
-      email: r.email ?? null,
+    data.map(async (r) => ({
+      id: r.user_id as string,
+      full_name: byId.get(r.user_id as string)?.full_name ?? null,
+      email: byId.get(r.user_id as string)?.email ?? null,
       publisher_applied_at: r.publisher_applied_at ?? null,
       real_name: r.publisher_real_name ?? null,
       address: r.publisher_address ?? null,
@@ -246,17 +275,22 @@ export async function approvePublisher(userId: string): Promise<{ ok: boolean; e
   if (!isAdmin) return { ok: false, error: "Akses ditolak." };
   if (!userId) return { ok: false, error: "User tidak valid." };
 
+  // Persetujuan berlaku DI SATU SITUS: pengajuan itu milik pasangan
+  // (orang, situs) sejak model account_type. Menyetujui di sini tidak membuka
+  // izin jual di storefront lain, dan memang tidak seharusnya.
+  const site = await editingSite();
   const supabase = createAdminClient();
   const { error } = await supabase
-    .from("lp_profiles")
+    .from("lp_site_members")
     .update({
-      role: "publisher",
+      is_publisher: true,
       publisher_status: "approved",
       publisher_reviewed_at: new Date().toISOString(),
       publisher_reviewed_by: (await getProfile())?.id ?? null,
       publisher_reject_note: null,
     })
-    .eq("id", userId)
+    .eq("user_id", userId)
+    .eq("site_id", site.id)
     .eq("publisher_status", "pending");
 
   if (error) {
@@ -280,14 +314,16 @@ export async function rejectPublisher(
   const reviewer = await getProfile();
 
   const { data: row, error } = await supabase
-    .from("lp_profiles")
+    .from("lp_site_members")
     .update({
+      is_publisher: false,
       publisher_status: "rejected",
       publisher_reviewed_at: new Date().toISOString(),
       publisher_reviewed_by: reviewer?.id ?? null,
       publisher_reject_note: note?.trim().slice(0, 500) || null,
     })
-    .eq("id", userId)
+    .eq("user_id", userId)
+    .eq("site_id", (await editingSite()).id)
     .eq("publisher_status", "pending")
     .select("publisher_ktp_path, publisher_selfie_path")
     .maybeSingle();
@@ -308,10 +344,16 @@ export async function rejectPublisher(
     const { error: rmErr } = await supabase.storage.from("publisher-kyc").remove(paths);
     if (rmErr) console.error("rejectPublisher photo cleanup error:", rmErr);
     else {
-      await supabase
-        .from("lp_profiles")
+      // The paths live on the membership row since the account_type model —
+      // the same row updated above. They used to be cleared on lp_profiles,
+      // where the columns no longer exist, so the update failed unread and the
+      // application kept pointing at photos that had just been deleted.
+      const { error: clearErr } = await supabase
+        .from("lp_site_members")
         .update({ publisher_ktp_path: null, publisher_selfie_path: null })
-        .eq("id", userId);
+        .eq("user_id", userId)
+        .eq("site_id", (await editingSite()).id);
+      if (clearErr) console.error("rejectPublisher path cleanup error:", clearErr);
     }
   }
 

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { PublisherStatus, Role } from "@/lib/profile-utils";
+import type { PublisherStatus, AccountType } from "@/lib/profile-utils";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
 
@@ -31,8 +31,8 @@ export type PublisherInfo = {
 // Keys, resolved per render — see the note on PUBLISHER_BADGE in ../page.tsx.
 const STEPS = ["panel.stepApplied", "panel.stepReviewed", "panel.stepApproved"] as const;
 
-function stepIndex(status: PublisherStatus, role: Role): number {
-  if (role === "publisher" || role === "admin" || status === "approved") return 2;
+function stepIndex(status: PublisherStatus, accountType: AccountType): number {
+  if (accountType === "agent" || accountType === "company" || status === "approved") return 2;
   if (status === "pending") return 1;
   if (status === "rejected") return 1;
   return -1;
@@ -48,22 +48,22 @@ function fmt(d: string | null): string {
 }
 
 export async function PublisherCard({
-  role,
+  accountType,
   status,
   info,
 }: {
-  role: Role;
+  accountType: AccountType;
   status: PublisherStatus;
   info: PublisherInfo;
 }) {
   const t = translator(await requestLocale());
-  const isPublisher = role === "publisher" || role === "admin";
+  const isPublisher = accountType === "agent" || accountType === "company";
   const applied = status !== "none" || isPublisher;
-  const active = stepIndex(status, role);
+  const active = stepIndex(status, accountType);
   const rejected = status === "rejected";
 
   const tone = isPublisher
-    ? { chip: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300", label: role === "admin" ? t("panel.roleAdmin") : t("panel.publisherActive") }
+    ? { chip: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300", label: accountType === "company" ? t("panel.roleAdmin") : t("panel.publisherActive") }
     : status === "pending"
       ? { chip: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300", label: t("panel.publisherWaiting") }
       : rejected
@@ -101,7 +101,7 @@ export async function PublisherCard({
                   }`}
                 />
                 <span
-                  className={`text-[11px] ${done || failed ? "text-foreground" : "text-[var(--muted)]"}`}
+                  className={`text-[0.6875rem] ${done || failed ? "text-foreground" : "text-[var(--muted)]"}`}
                 >
                   {failed ? t("panel.rejected") : t(s)}
                 </span>
@@ -212,7 +212,7 @@ function Item({
       >
         {value || "—"}
       </dd>
-      {note && <p className="mt-0.5 text-[11px] text-[var(--muted)]">{note}</p>}
+      {note && <p className="mt-0.5 text-[0.6875rem] text-[var(--muted)]">{note}</p>}
     </div>
   );
 }

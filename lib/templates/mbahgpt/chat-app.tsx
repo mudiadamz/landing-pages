@@ -24,7 +24,6 @@ import { useT } from "@/lib/i18n/client";
 import { getChatAccount, type ChatAccount } from "@/lib/actions/chat";
 import { Composer } from "./composer";
 import { Avatar, PrefsDialog } from "./prefs-dialog";
-import { PLANS } from "@/lib/plans";
 import { SessionList } from "./session-list";
 import { Transcript } from "./transcript";
 import { useChat, MAX_CONCURRENT } from "./use-chat";
@@ -184,7 +183,12 @@ export function ChatApp({
   const hint = (() => {
     if (chat.notice) return chat.notice;
     if (chat.openLive?.uploading) return t("chat.uploading");
-    if (streaming) return t("chat.waitingHere");
+    // Nothing while the answer is arriving in front of you. The line that used
+    // to be here narrated what the reader could already see — and it has to be an
+    // early return rather than a deleted branch, because the `running` count
+    // below includes THIS reply: falling through would report the chat you are
+    // watching as one running "in the background".
+    if (streaming) return "";
     if (waiting) return t("chat.answeringElsewhere");
     if (chat.running > 0) {
       return chat.running >= MAX_CONCURRENT
@@ -215,8 +219,14 @@ export function ChatApp({
           drawer ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-3">
-          <Link href="/" className="truncate text-sm font-semibold tracking-tight hover:opacity-70">
+        {/* Brass under the wordmark, not grey: this is the one rule in the app
+            that is ornament rather than structure, and it is the whole reason
+            `--rule` exists as its own token. */}
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--rule)] px-3 py-3">
+          <Link
+            href="/"
+            className="truncate font-[family-name:var(--font-auman)] text-lg tracking-tight text-[var(--primary)] transition-opacity hover:opacity-70"
+          >
             {siteName}
           </Link>
           <div className="flex shrink-0 items-center gap-1">
@@ -286,7 +296,7 @@ export function ChatApp({
                     {account?.fullName || account?.email || "…"}
                   </span>
                   <span className="block truncate text-xs text-[var(--muted)]">
-                    {account ? PLANS[account.plan].label : ""}
+                    {account?.planLabel ?? ""}
                   </span>
                 </span>
               </>
@@ -342,6 +352,7 @@ export function ChatApp({
                   messages={chat.messages}
                   live={chat.openLive}
                   failure={chat.failure}
+                  canUpgrade={!!account?.canUpgrade}
                   onRetry={(retryText, retryFiles) => {
                     chat.clearFailure();
                     void chat.send(retryText, retryFiles, { retry: true });

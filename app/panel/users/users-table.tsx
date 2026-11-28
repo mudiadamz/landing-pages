@@ -4,15 +4,15 @@ import { PLANS, PLAN_LIST, normalizePlan } from "@/lib/plans";
 import { useEffect, useState } from "react";
 import { useT } from "@/lib/i18n/client";
 
-type Role = "admin" | "customer" | "publisher";
-type RoleFilter = "all" | Role;
+type AccountType = "company" | "agent" | "customer";
+type RoleFilter = "all" | AccountType;
 type VerifyFilter = "all" | "unverified" | "verified";
 
 type UserRow = {
   id: string;
   full_name: string | null;
   email: string | null;
-  role: Role;
+  account_type: AccountType;
   is_active: boolean;
   exclude_from_stats?: boolean;
   /**
@@ -24,41 +24,133 @@ type UserRow = {
   /** Plan key as stored. `plan_expires_at` null means it does not lapse. */
   plan?: string | null;
   plan_expires_at?: string | null;
+  /** Mengelola situs yang sedang dilihat. null = tampilan lintas situs. */
+  is_agent?: boolean | null;
+  /** Boleh menjual di situs yang sedang dilihat. */
+  is_publisher?: boolean | null;
 };
 
-export function UsersTable({ isAdmin = false }: { isAdmin?: boolean }) {
+export function UsersTable({
+  isAdmin = false,
+  isSiteAdmin = false,
+}: {
+  /** Platform admin: role platform, paket, ban, hapus akun. */
+  isAdmin?: boolean;
+  /** Admin situs yang sedang dilihat: keanggotaan situs itu. */
+  isSiteAdmin?: boolean;
+}) {
   const t = useT();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
+  // "Semua situs" hanya ada untuk platform admin; API menolaknya untuk yang lain.
+  const [allSites, setAllSites] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
   const [updating, setUpdating] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
   const [verifyFilter, setVerifyFilter] = useState<VerifyFilter>("all");
 
   useEffect(() => {
-    fetch("/api/admin/users")
+    setLoading(true);
+    fetch(allSites ? "/api/admin/users?scope=all" : "/api/admin/users")
       .then((r) => r.json())
       .then((data) => {
         if (Array.isArray(data)) setUsers(data);
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [allSites]);
 
-  async function changeRole(user: UserRow, role: Role) {
-    if (role === user.role) return;
-    const prev = user.role;
-    setUsers((list) => list.map((u) => (u.id === user.id ? { ...u, role } : u)));
+  /**
+   * Dua saklar, bukan satu dropdown role.
+   *
+   * "Mengelola situs ini" dan "boleh menjual di situs ini" adalah dua fakta yang
+   * disimpan di dua tabel, dan seseorang bisa keduanya sekaligus. Satu dropdown
+   * memaksa keduanya jadi pilihan yang saling meniadakan, yang bukan modelnya.
+   */
+  async function toggleSiteFlag(user: UserRow, field: "isAgent" | "isPublisher", next: boolean) {
+    const key = field === "isAgent" ? "is_agent" : "is_publisher";
+    const prev = user[key];
+    setUsers((list) => list.map((u) => (u.id === user.id ? { ...u, [key]: next } : u)));
     setUpdating(user.id);
     try {
       const res = await fetch("/api/admin/users", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: user.id, role }),
+        body: JSON.stringify({ userId: user.id, [field]: next }),
       });
       if (!res.ok) {
         const data = await res.json();
         alert(data.error ?? t("panel.roleChangeFailed"));
-        setUsers((list) => list.map((u) => (u.id === user.id ? { ...u, role: prev } : u)));
+        setUsers((list) => list.map((u) => (u.id === user.id ? { ...u, [key]: prev } : u)));
+      }
+    } finally {
+      setUpdating(null);
+    }
+  }
+
+  async function removeFromSite(user: UserRow) {
+    if (!confirm(t("panel.removeFromSiteConfirm", { name: user.full_name || user.email || "user" }))) {
+      return;
+    }
+    setUpdating(user.id);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: user.id, fromSite: true }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setUsers((list) => list.filter((u) => u.id !== user.id));
+      } else {
+        alert(data.error ?? t("panel.removeFromSiteFailed"));
+      }
+    } finally {
+      setUpdating(null);
+    }
+  }
+
+  async function invite(e: React.FormEvent) {
+    e.preventDefault();
+    const email = inviteEmail.trim();
+    if (!email) return;
+    setUpdating("invite");
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setInviteEmail("");
+        // Dibaca ulang, bukan ditebak: barisnya butuh profil lengkap yang tidak
+        // dipegang form ini.
+        const rows = await fetch("/api/admin/users").then((r) => r.json());
+        if (Array.isArray(rows)) setUsers(rows);
+      } else {
+        alert(data.error ?? t("panel.addMemberFailed"));
+      }
+    } finally {
+      setUpdating(null);
+    }
+  }
+
+  async function changeRole(user: UserRow, accountType: AccountType) {
+    if (accountType === user.account_type) return;
+    const prev = user.account_type;
+    setUsers((list) => list.map((u) => (u.id === user.id ? { ...u, account_type: accountType } : u)));
+    setUpdating(user.id);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: user.id, accountType }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        alert(data.error ?? t("panel.roleChangeFailed"));
+        setUsers((list) => list.map((u) => (u.id === user.id ? { ...u, account_type: prev } : u)));
       }
     } finally {
       setUpdating(null);
@@ -140,10 +232,34 @@ export function UsersTable({ isAdmin = false }: { isAdmin?: boolean }) {
     }
   }
 
+  async function removeUser(user: UserRow) {
+    if (!confirm(t("panel.deleteUserConfirm", { name: user.full_name || user.email || "user" }))) {
+      return;
+    }
+    setUpdating(user.id);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: user.id }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        // Dropped from the list rather than re-fetched: the row is gone at the
+        // source, and a refetch would only redraw the same table more slowly.
+        setUsers((list) => list.filter((u) => u.id !== user.id));
+      } else {
+        alert(data.error ?? t("panel.deleteUserFailed"));
+      }
+    } finally {
+      setUpdating(null);
+    }
+  }
+
   const unverifiedCount = users.filter((u) => !u.email_verified_at).length;
 
   const filtered = users.filter((u) => {
-    if (roleFilter !== "all" && u.role !== roleFilter) return false;
+    if (roleFilter !== "all" && u.account_type !== roleFilter) return false;
     if (verifyFilter === "unverified" && u.email_verified_at) return false;
     if (verifyFilter === "verified" && !u.email_verified_at) return false;
     if (!search) return true;
@@ -151,7 +267,7 @@ export function UsersTable({ isAdmin = false }: { isAdmin?: boolean }) {
     return (
       u.full_name?.toLowerCase().includes(q) ||
       u.email?.toLowerCase().includes(q) ||
-      u.role.toLowerCase().includes(q)
+      u.account_type.toLowerCase().includes(q)
     );
   });
 
@@ -163,8 +279,57 @@ export function UsersTable({ isAdmin = false }: { isAdmin?: boolean }) {
     );
   }
 
+  // Kolom role-situs ada selama daftarnya memang daftar anggota satu situs.
+  // Dalam tampilan "semua situs" tidak ada satu role yang bisa ditampilkan.
+  const showSiteRole = !allSites;
+
   return (
     <div className="space-y-4">
+      {isAdmin || (isSiteAdmin && !allSites) ? (
+        <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 sm:flex-row sm:items-center">
+          {isAdmin && (
+            <div className="flex shrink-0 rounded-lg border border-[var(--border)] p-0.5 text-xs font-medium">
+              {[
+                { key: false, label: t("panel.scopeThisSite") },
+                { key: true, label: t("panel.scopeAllSites") },
+              ].map((opt) => (
+                <button
+                  key={String(opt.key)}
+                  type="button"
+                  onClick={() => setAllSites(opt.key)}
+                  className={`rounded-md px-3 py-1.5 transition-colors ${
+                    allSites === opt.key
+                      ? "bg-[var(--accent-subtle)] text-[var(--primary)]"
+                      : "text-[var(--muted)] hover:text-foreground"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {isSiteAdmin && !allSites && (
+            <form onSubmit={invite} className="flex flex-1 items-center gap-2">
+              <input
+                type="email"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder={t("panel.addMemberEmail")}
+                autoComplete="off"
+                className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-background px-3 py-2 text-base sm:text-sm text-foreground placeholder:text-[var(--muted)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/30"
+              />
+              <button
+                type="submit"
+                disabled={updating === "invite" || !inviteEmail.trim()}
+                className="shrink-0 rounded-lg bg-[var(--primary)] px-3 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                {t("panel.addMember")}
+              </button>
+            </form>
+          )}
+        </div>
+      ) : null}
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative flex-1 sm:max-w-sm">
           <svg
@@ -190,7 +355,7 @@ export function UsersTable({ isAdmin = false }: { isAdmin?: boolean }) {
           aria-label={t("panel.filterRole")}
         >
           <option value="all">{t("panel.allRoles")}</option>
-          <option value="admin">Admin</option>
+          <option value="company">Company</option>
           <option value="publisher">Publisher</option>
           <option value="customer">Customer</option>
         </select>
@@ -233,12 +398,35 @@ export function UsersTable({ isAdmin = false }: { isAdmin?: boolean }) {
               <div className="flex items-center gap-2">
                 <VerifyBadge verifiedAt={u.email_verified_at} />
                 <StatusBadge active={u.is_active} />
-                <BanButton user={u} disabled={updating === u.id} onClick={() => toggleActive(u)} />
+                {isAdmin && (
+                  <BanButton user={u} disabled={updating === u.id} onClick={() => toggleActive(u)} />
+                )}
+                {isAdmin && (
+                  <DeleteUserButton user={u} disabled={updating === u.id} onClick={() => removeUser(u)} />
+                )}
               </div>
             </div>
             <div className="mt-3 flex flex-wrap items-start gap-2">
               <RoleControl user={u} canEdit={isAdmin} disabled={updating === u.id} onChange={changeRole} />
               <PlanControl user={u} canEdit={isAdmin} disabled={updating === u.id} onChange={changePlan} />
+              {showSiteRole && (
+                <SiteFlags
+                  user={u}
+                  canEdit={isSiteAdmin}
+                  disabled={updating === u.id}
+                  onToggle={toggleSiteFlag}
+                />
+              )}
+              {showSiteRole && isSiteAdmin && (
+                <button
+                  type="button"
+                  onClick={() => removeFromSite(u)}
+                  disabled={updating === u.id}
+                  className="rounded-lg px-2 py-1 text-xs text-[var(--muted)] hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:hover:bg-red-900/20"
+                >
+                  {t("panel.removeFromSite")}
+                </button>
+              )}
             </div>
           </div>
         ))}
@@ -258,6 +446,11 @@ export function UsersTable({ isAdmin = false }: { isAdmin?: boolean }) {
                 <th className="text-left px-4 py-3 font-medium text-[var(--muted)]">{t("content.name")}</th>
                 <th className="text-left px-4 py-3 font-medium text-[var(--muted)]">{t("sales.email")}</th>
                 <th className="text-center px-4 py-3 font-medium text-[var(--muted)]">{t("panel.role")}</th>
+                {showSiteRole && (
+                  <th className="text-center px-4 py-3 font-medium text-[var(--muted)]">
+                    {t("panel.siteFlags")}
+                  </th>
+                )}
                 <th className="text-center px-4 py-3 font-medium text-[var(--muted)]">{t("plan.colPlan")}</th>
                 <th className="text-center px-4 py-3 font-medium text-[var(--muted)]">{t("panel.verification")}</th>
                 <th className="text-center px-4 py-3 font-medium text-[var(--muted)]">{t("panel.status")}</th>
@@ -281,6 +474,16 @@ export function UsersTable({ isAdmin = false }: { isAdmin?: boolean }) {
                   <td className="px-4 py-3 text-center">
                     <RoleControl user={u} canEdit={isAdmin} disabled={updating === u.id} onChange={changeRole} />
                   </td>
+                  {showSiteRole && (
+                    <td className="px-4 py-3 text-center">
+                      <SiteFlags
+                        user={u}
+                        canEdit={isSiteAdmin}
+                        disabled={updating === u.id}
+                        onToggle={toggleSiteFlag}
+                      />
+                    </td>
+                  )}
                   <td className="px-4 py-3 text-center">
                     <PlanControl user={u} canEdit={isAdmin} disabled={updating === u.id} onChange={changePlan} />
                   </td>
@@ -311,7 +514,26 @@ export function UsersTable({ isAdmin = false }: { isAdmin?: boolean }) {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end">
-                      <BanButton user={u} disabled={updating === u.id} onClick={() => toggleActive(u)} />
+                      {showSiteRole && isSiteAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => removeFromSite(u)}
+                          disabled={updating === u.id}
+                          title={t("panel.removeFromSite")}
+                          aria-label={t("panel.removeFromSite")}
+                          className="rounded-lg p-2 text-[var(--muted)] transition-colors hover:bg-amber-50 hover:text-amber-700 disabled:opacity-40 dark:hover:bg-amber-900/20"
+                        >
+                          <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 12H9m3-4l-3 4 3 4M5 4h6a2 2 0 012 2v1M5 4a2 2 0 00-2 2v12a2 2 0 002 2h6a2 2 0 002-2v-1" />
+                          </svg>
+                        </button>
+                      )}
+                      {isAdmin && (
+                        <BanButton user={u} disabled={updating === u.id} onClick={() => toggleActive(u)} />
+                      )}
+                      {isAdmin && (
+                        <DeleteUserButton user={u} disabled={updating === u.id} onClick={() => removeUser(u)} />
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -378,6 +600,52 @@ function PlanControl({
   );
 }
 
+/**
+ * Dua kotak centang, bukan satu dropdown.
+ *
+ * "Mengelola situs ini" (Agent) dan "boleh menjual di situs ini" (publisher)
+ * disimpan di dua tabel dan bisa berlaku bersamaan. Satu dropdown memaksa
+ * keduanya jadi pilihan yang saling meniadakan, dan itu bukan modelnya.
+ */
+function SiteFlags({
+  user,
+  canEdit,
+  disabled,
+  onToggle,
+}: {
+  user: UserRow;
+  canEdit: boolean;
+  disabled: boolean;
+  onToggle: (user: UserRow, field: "isAgent" | "isPublisher", next: boolean) => void;
+}) {
+  const t = useT();
+  if (user.is_agent === null || user.is_agent === undefined) {
+    return <span className="text-xs text-[var(--muted)]">—</span>;
+  }
+  const box = (
+    field: "isAgent" | "isPublisher",
+    checked: boolean,
+    label: string,
+  ) => (
+    <label className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)]">
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled || !canEdit}
+        onChange={(e) => onToggle(user, field, e.target.checked)}
+        className="h-3.5 w-3.5 rounded border-[var(--border)] accent-[var(--primary)] disabled:opacity-50"
+      />
+      {label}
+    </label>
+  );
+  return (
+    <span className="inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+      {box("isAgent", !!user.is_agent, t("panel.roleAgent"))}
+      {box("isPublisher", !!user.is_publisher, t("panel.rolePublisher"))}
+    </span>
+  );
+}
+
 function RoleControl({
   user,
   canEdit,
@@ -387,21 +655,21 @@ function RoleControl({
   user: UserRow;
   canEdit: boolean;
   disabled: boolean;
-  onChange: (user: UserRow, role: Role) => void;
+  onChange: (user: UserRow, accountType: AccountType) => void;
 }) {
   const t = useT();
-  if (!canEdit) return <RoleBadge role={user.role} />;
+  if (!canEdit) return <RoleBadge role={user.account_type} />;
   return (
     <select
-      value={user.role}
+      value={user.account_type}
       disabled={disabled}
-      onChange={(e) => onChange(user, e.target.value as Role)}
+      onChange={(e) => onChange(user, e.target.value as AccountType)}
       className="rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-base sm:text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/30 disabled:opacity-50"
       aria-label={t("panel.changeRole")}
     >
       <option value="customer">customer</option>
       <option value="publisher">publisher</option>
-      <option value="admin">admin</option>
+      <option value="company">company</option>
     </select>
   );
 }
@@ -437,11 +705,52 @@ function BanButton({ user, disabled, onClick }: { user: UserRow; disabled: boole
   );
 }
 
-function RoleBadge({ role }: { role: Role }) {
+/**
+ * Permanent delete, next to the reversible one.
+ *
+ * Disabled rather than hidden for an admin — which covers your own row, since
+ * only a full admin sees this button at all. The server refuses both cases
+ * anyway; a control that silently isn't there teaches nothing, so it stays
+ * visible and the tooltip says what to do instead.
+ */
+function DeleteUserButton({
+  user,
+  disabled,
+  onClick,
+}: {
+  user: UserRow;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const t = useT();
+  const blocked = user.account_type === "company";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled || blocked}
+      title={blocked ? t("panel.deleteUserAdminHint") : t("panel.deleteUser")}
+      aria-label={t("panel.deleteUser")}
+      className="rounded-lg p-2 text-[var(--muted)] transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[var(--muted)] dark:hover:bg-red-900/20"
+    >
+      {/* Trash */}
+      <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={2}
+          d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+        />
+      </svg>
+    </button>
+  );
+}
+
+function RoleBadge({ role }: { role: AccountType }) {
   const cls =
-    role === "admin"
+    role === "company"
       ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"
-      : role === "publisher"
+      : role === "agent"
         ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300"
         : "bg-[var(--accent-subtle)] text-[var(--muted)]";
   return <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${cls}`}>{role}</span>;

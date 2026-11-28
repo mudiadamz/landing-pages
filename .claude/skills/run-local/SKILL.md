@@ -20,12 +20,13 @@ order; the order matters more than it looks, because half the failure modes are
 
 ```bash
 colima start                       # Docker runtime; usually the thing that is off
-npx supabase start                 # 8 containers: db, auth, rest, storage, …
-npx supabase migration up --local  # the local DB is almost always behind
-npm run dev                        # http://127.0.0.1:3000
+pnpm exec supabase start -x vector,logflare,studio,imgproxy,edge-runtime,supavisor,realtime
+                                   # 8 containers: db, auth, rest, storage, …
+pnpm exec supabase migration up --local  # the local DB is almost always behind
+pnpm dev                        # http://127.0.0.1:3000
 ```
 
-Then open **`http://127.0.0.1:3000`** — not the `localhost:3000` the README
+Then open **`http://127.0.0.1:3000`** — not the `localhost:3000` `docs/technical.md`
 prints. Either works until you need to be signed in; see §3.
 
 ## 1. Docker
@@ -42,9 +43,31 @@ Cannot connect to the Docker daemon at unix:///Users/adam/.colima/default/docker
 ## 2. Supabase
 
 ```bash
-npx supabase start          # idempotent; prints URLs and keys
-npx supabase status         # what is running
+pnpm exec supabase start -x vector,logflare,studio,imgproxy,edge-runtime,supavisor,realtime
+pnpm exec supabase status         # what is running
 ```
+
+**Why the `-x` list** (walked 2026-09-19): `vector` mounts the Docker socket,
+which colima cannot mount — a plain `supabase start` on a fresh set of
+containers fails with `error while creating mount source path
+'…/.colima/default/docker.sock': operation not supported`. The rest of the list
+is simply not used by this app (no edge functions; realtime was only ever
+used by two retired apps that shared this database, dropped in
+20260921000000) and costs memory. `pnpm test:db` needs even less — see `.github/workflows/test.yml`.
+
+**Containers keep the config they were created with.** Editing
+`supabase/config.toml` does nothing to a running stack, and `supabase start` on
+an existing one just says "already running". A stack created in June kept
+demanding e-mail confirmation for months after the config (and production)
+stopped doing so. After a config change: `pnpm exec supabase stop` (keeps the
+data volume) and start again. `pnpm test:db` refuses to run while GoTrue
+disagrees with production on this.
+
+**If the Docker disk fills** (`No space left on device` from initdb, or other
+projects' containers crash-looping): old supabase image versions pile up as the
+CLI moves on. `docker system df` shows it; the versions this project uses are
+pinned in `supabase/.temp/*-version`. Remove superseded images by name — never
+`docker volume prune`, the volumes are the data.
 
 **The local database is usually many migrations behind**, because it only moves
 when someone runs it forward — a `git pull` does not touch it. Check for the
@@ -60,20 +83,20 @@ docker exec supabase_db_landing_pages psql -U postgres -d postgres -tAc \
   "select tablename from pg_tables where tablename like 'lp_chat%'"
 ```
 
-> `npx supabase migration list --local` prints migration FILES in the "Local"
+> `pnpm exec supabase migration list --local` prints migration FILES in the "Local"
 > column, which reads as "applied" and is not. It showed versions the database
 > had never run. Trust `schema_migrations` and `pg_tables`.
 
 Apply what is missing:
 
 ```bash
-npx supabase migration up --local
+pnpm exec supabase migration up --local
 ```
 
 `NOTICE … does not exist, skipping` lines are normal — they come from the
 `drop policy if exists` guards migrations open with.
 
-**Do not reach for `supabase db reset` first**, even though the README's Option A
+**Do not reach for `supabase db reset` first**, even though `docs/technical.md`'s Option A
 names it. It rebuilds from zero and takes the local test user and every fixture
 with it; `migration up` has been enough every time so far. Reset is for a
 database whose state you no longer trust.
@@ -250,7 +273,7 @@ reporting; do not loop turns for fun.
 
 ```bash
 pkill -f "next dev"
-npx supabase stop      # keeps the volume; data survives
+pnpm exec supabase stop      # keeps the volume; data survives
 colima stop
 ```
 

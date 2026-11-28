@@ -141,9 +141,10 @@ export const en: Record<keyof typeof id, string> = {
   "panel.tabOtherSub": "Your other sites",
 
   /* panel: sidebar */
-  "panel.roleAdmin": "Admin",
+  "panel.roleAdmin": "Company",
+  "panel.roleAgent": "Agent",
   "panel.rolePublisher": "Publisher",
-  "panel.roleCustomer": "Buyer",
+  "panel.roleCustomer": "Customer",
   "panel.navGroupMain": "Main",
   "panel.navGroupSelling": "Selling",
   "panel.navGroupUsers": "People",
@@ -307,9 +308,6 @@ export const en: Record<keyof typeof id, string> = {
   "sites.threePlaces": "Adding a domain takes three places",
   "sites.placeHere": "Here",
   "sites.placeHereWhat": "— the hostname, plus active/inactive.",
-  "sites.placeVercelWhat": "— so the domain reaches this app.",
-  "sites.vercelAuto": "Automatic — this panel adds it for you.",
-  "sites.vercelManual": "Manual; see the per-domain guide.",
   "sites.placeSupabaseWhat": "— so visitors can sign in on that domain.",
   "sites.identityLivesIn":
     "Site name, tagline, SEO description, logo, icon, template, palette and niche are set under",
@@ -336,9 +334,6 @@ export const en: Record<keyof typeof id, string> = {
   "analytics.noteOptional": "Note (optional)",
   "analytics.staleSession": "An old session still exists — click to remove",
   "analytics.loadingJourney": "Loading journey…",
-  "sites.checkingVercel": "Checking status on Vercel…",
-  "sites.apexHint": "Apex domain — use an A record",
-  "sites.subdomainHint": "Subdomain — use a CNAME",
   "editor.bold": "Bold",
   "editor.boldKey": "Bold (Ctrl+B)",
   "editor.italic": "Italic",
@@ -378,6 +373,10 @@ export const en: Record<keyof typeof id, string> = {
   "panel.productTitle": "Product title",
   "panel.noCategory": "— No category —",
   "panel.reviewPlaceholder": "Tell us how this landing page worked for you...",
+  "panel.collapseSidebar": "Collapse sidebar",
+  "panel.expandSidebar": "Expand sidebar",
+  "panel.accountMenu": "Account menu",
+  "panel.themeLabel": "Theme",
   "panel.menu": "Panel menu",
   "panel.backToProduct": "Back to the product",
   "panel.epubQuickPreview": "preview 30% of the book",
@@ -434,12 +433,12 @@ export const en: Record<keyof typeof id, string> = {
   "sites.copied": "Copied",
   "sites.open": "Open",
   "sites.guideHeading": "Steps outside this panel",
-  "sites.guideSubAuto": "Vercel handles it automatically — just check that {host} opens.",
-  "sites.guideSubManual": "Add the domain in Vercel — without it, {host} will not open.",
+  "sites.guideSub": "Point its DNS and {host} goes live — the certificate is automatic.",
+  "sites.dnsBody": "Add an A record for this domain pointing at the server IP, or a CNAME to the canonical host. The HTTPS certificate is issued on the first request — there is no further step.",
+  "sites.placeDnsWhat": "— point the domain at this server; HTTPS is automatic.",
+  "sites.pointDnsNext": "Now point its DNS.",
   "sites.step1Title": "Point the domain at the app",
-  "sites.step1TitleAuto": "Point the domain at the app — already automatic",
   "sites.step2Title": "Sign-in — nothing to register",
-  "sites.stepWhereAuto": "Automatic",
   "sites.step3Title": "Check",
   "sites.step3Intro": "Open the domain and confirm three things:",
   "sites.step3CheckHome": "The homepage shows the niche products selected above.",
@@ -841,6 +840,10 @@ export const en: Record<keyof typeof id, string> = {
   "panel.verifiedOn": "Verified {date}",
   "panel.neverVerified": "Never opened the verification link",
   "panel.notYet": "Not yet",
+  "panel.deleteUser": "Delete user",
+  "panel.deleteUserConfirm": "Permanently delete {name}? Their purchases and invoices stay on the books without a name, but the account, its reviews and its chat history are gone. This cannot be undone.",
+  "panel.deleteUserFailed": "Could not delete the user",
+  "panel.deleteUserAdminHint": "Change their role from admin first",
   "panel.banned": "Banned",
 
   "panel.sortRecent": "Newest",
@@ -879,14 +882,10 @@ export const en: Record<keyof typeof id, string> = {
 
   "sites.switchFailed": "Could not switch site.",
   "sites.domainSaved": "Domain settings saved.",
-  "sites.vercelRemember": "Remember to add it in Vercel too.",
-  "sites.vercelFailed": "Could not add it to Vercel: {error}",
-  "sites.vercelLive": "Live on Vercel.",
-  "sites.vercelPending": "Added to Vercel — waiting for DNS.",
   "sites.domainAdded": "Domain {host} added. {note} Next, set up its identity & appearance.",
   "sites.domainDeleted": "Domain {host} deleted.",
   "sites.deleteConfirm":
-    "Delete domain {host}?\n\nThis domain's own settings (hero, popup, tracking, custom JS) go with it. Products are not affected.\n\nThe domain STAYS registered in Vercel — remove it there yourself if that is what you want.",
+    "Delete domain {host}?\n\nThis domain's own settings (hero, popup, tracking, custom JS) go with it. Products are not affected.\n\nThe domain stops being served the moment the row is gone; its DNS at the registrar is untouched.",
   "sites.canonicalBadge": "primary · panel & payments",
   "sites.canonicalHostLocked":
     "The primary domain cannot be changed — the payment callback and sign-in are tied to this host.",
@@ -981,48 +980,13 @@ export const en: Record<keyof typeof id, string> = {
   "product.ctaNoteSaveDate": "Save the date so it is not missed.",
   "product.ctaNoteRemind": "We will remind you before the event.",
 
-  "sites.checkFailed": "Check failed",
-  "sites.notOnVercel": "Not on Vercel yet",
-  "sites.awaitingOwnership": "Awaiting ownership verification",
-  "sites.dnsNotPointed": "DNS not pointed here",
-  "sites.liveOnVercel": "Live on Vercel",
-  "sites.adding": "Adding…",
-  "sites.addToVercel": "Add to Vercel",
-  "sites.checking": "Checking…",
-  "sites.recheckDns": "Check DNS again",
-  "sites.recheckVerification": "Check verification",
   "sites.tryAgain": "Try again",
-  "sites.detach": "Detach from Vercel",
-  "sites.detachConfirm":
-    "Detach {host} from the Vercel project?\n\nIt stops serving this site immediately. The domain settings in the panel are NOT deleted — you can attach it again at any time with “Add to Vercel”.",
-  "sites.servedByVercel":
-    "Vercel is serving this domain, SSL and all. Only the Supabase step below is left.",
-  "sites.dnsIntro": "The domain is registered on Vercel but",
-  "sites.dnsNotHere": "its DNS does not point here yet",
-  "sites.dnsWrong": "its DNS is not right yet",
-  "sites.dnsAddRecordAt": ". Add the record",
-  "sites.dnsWhereNameservers": "wherever this domain's nameservers point",
-  "sites.dnsNotRegistrar": "— not always at the registrar. Check the nameservers first if you are unsure.",
-  "sites.nameserverAlt": "Alternative: point the nameservers at Vercel",
-  "sites.nameserverAltBody":
-    "Switch the domain's nameservers to Vercel at your registrar — Vercel then runs the DNS, so no A record is needed. The nameserver values are in Vercel → Settings → Domains → this domain. Note: every other DNS record (email and so on) has to move to Vercel too.",
-  "sites.afterRecordBefore": "Once the record is in place, click",
-  "sites.afterRecordAfter": ". DNS propagation takes anywhere from minutes to hours.",
-  "sites.challengeIntro":
-    "Add one of these records at the domain registrar, then click “Check verification”:",
-  "sites.challengeUnknown":
-    "Vercel cannot verify it yet. Check the Domains panel in Vercel for the record it wants.",
 
-  "sites.vercelAutoBody":
-    "This panel adds it through the Vercel API when the domain is created — the status & buttons are on the domain card above. If it fails, the reason shows there along with a retry button.",
-  "sites.vercelManualProject": "Project",
-  "sites.vercelManualPath": "→ Settings → Domains →",
-  "sites.vercelManualThenEnter": ", then enter:",
   "sites.subdomainOfBefore": "This is a subdomain of",
   "sites.subdomainOfAfter":
-    "whose DNS is already on Vercel — it works the moment it is added. SSL is automatic, and no new domain has to be bought.",
+    "whose DNS already points at this server — it works the moment it is added. HTTPS is automatic, and no new domain has to be bought.",
   "sites.separateDomainBody":
-    "A separate domain: Vercel will show the DNS records to add (nameservers or A/CNAME) at your registrar. Follow what Vercel shows — do not use values from old notes, they change. SSL is automatic once verified.",
+    "A separate domain: add an A record pointing at this server's IP (or a CNAME to the canonical host) at your registrar. HTTPS is issued on the first request.",
   "sites.authLegacy":
     "Every domain used to need adding to Redirect URLs in Supabase, and forgetting produced no error at all: a visitor pressing “Sign in with Google” on {host} landed on {canonical} along with their session cookie, and on {host} still looked signed out.",
   "sites.authNowBefore":
@@ -1206,6 +1170,11 @@ export const en: Record<keyof typeof id, string> = {
   "product.bundleNoteCollection": "The full collection in one bundle.",
 
   "panel.gtmContainerId": "GTM container ID",
+  "panel.tawkHeading": "Live chat (Tawk.to)",
+  "panel.tawkIntro": "Paste the embed URL from your Tawk snippet — both fields below fill themselves in. Leave empty to switch the chat off on this domain.",
+  "panel.tawkPropertyId": "Property ID / embed URL",
+  "panel.tawkWidgetId": "Widget ID",
+  "panel.tawkEmptyHint": "Both are required; either one empty means no chat.",
   "panel.gtmEmptyHint": "Leave empty to switch GTM off.",
 
   "panel.paletteForBefore": "The colour palette for the",
@@ -1215,7 +1184,7 @@ export const en: Record<keyof typeof id, string> = {
   "panel.backToDomains": "← Domains",
   "sites.identityAndLook": "Site identity & appearance",
   "sites.domainsIntro":
-    "Hostname, Vercel status, and active/inactive. Name, logo, template, palette and niche live in",
+    "Hostname and active/inactive. Name, logo, template, palette and niche live in",
   "panel.storageIntro": "Every file in Supabase Storage.",
   "panel.storageLoadFailed": "Could not load the files: {error}",
   "panel.backShort": "← Back",
@@ -1244,7 +1213,6 @@ export const en: Record<keyof typeof id, string> = {
   "panel.noDigitalProducts": "No digital products yet.",
   "panel.createNewProduct": "Create a new product",
   "panel.backToProfile": "Back to profile",
-  "sites.hostName": "Host / Name",
 
   "panel.deleteProductConfirm": "Delete this product?",
   "panel.deletePageConfirm": "Delete the page “{title}”? This cannot be undone.",
@@ -1253,6 +1221,16 @@ export const en: Record<keyof typeof id, string> = {
     "Your other sites — another shop, a portfolio, a newsletter. They appear behind the link icon next to the social icons.",
   "panel.rolesIntro":
     "Choose which admin features each role can reach. A user inherits access from their role — change a user's role on the Users page.",
+  "panel.usersScopeHint": "Members of {host}. Removing someone from the site does not delete their account.",
+  "panel.siteFlags": "On this site",
+  "panel.removeFromSite": "Remove from site",
+  "panel.removeFromSiteConfirm": "Remove {name} from this site? Their account and purchases stay — they only lose access to this site.",
+  "panel.removeFromSiteFailed": "Could not remove them from the site",
+  "panel.addMember": "Add member",
+  "panel.addMemberEmail": "Email of an existing account",
+  "panel.addMemberFailed": "Could not add the member",
+  "panel.scopeThisSite": "This site",
+  "panel.scopeAllSites": "All sites",
   "panel.userList": "User list",
   "panel.customJsIntro":
     "This script is injected into every page of the site (public ones included). Use it for analytics, tracking, or extra code.",
@@ -1628,8 +1606,6 @@ export const en: Record<keyof typeof id, string> = {
   "scope.appliesTo": "Per-domain screens apply to {host}",
   "scope.primarySuffix": " (primary)",
   "scope.managing": "Editing",
-  "scope.changeIn": "· switch it in",
-  "scope.inSidebar": "in the sidebar",
   "scope.onlyFrom": "Only {what} from",
   "scope.whatSales": "sales",
   "scope.whatProducts": "products",
@@ -1656,6 +1632,17 @@ export const en: Record<keyof typeof id, string> = {
   "plan.contactUs": "Contact us",
   "plan.perMonth": "/month",
   "plan.activeUntil": "Active until {date}",
+  "plan.upgrade": "Upgrade",
+  "plan.showToVisitors": "Show plans to visitors",
+  "plan.showToVisitorsNote":
+    "Off: /upgrade stops existing on this domain, and every Upgrade button disappears with it \u2014 in the preferences dialog, at the daily-quota wall, and on the web-search chip. Plans already bought keep working.",
+  "plan.noneVisible": "No tier is shown, so the pricing page is still unreachable.",
+  "plan.tierName": "Tier name",
+  "plan.tierNote": "One line for the pricing page",
+  "plan.tierVisible": "Shown",
+  "plan.spareSlot": "Spare slot \u2014 name it and tick Shown to start using it.",
+  "plan.renameNote":
+    "Renaming is cosmetic: the key stored on an account never changes, so nobody already on a tier is stranded by it.",
   "plan.pending": "Payment is being processed. The plan starts on its own once it clears.",
   "plan.colPlan": "Plan",
   "plan.colMessages": "Messages/day",
@@ -1679,7 +1666,7 @@ export const en: Record<keyof typeof id, string> = {
   "chat.closeList": "Close the chat list",
   "chat.signInToSave": "Sign in to keep your chat history.",
   "chat.inactiveHere": "Chat is switched off on this site.",
-  "chat.prefs": "Preferences & memory",
+  "chat.prefs": "Preferences",
 
   "chat.account": "Account",
   "chat.manageProfile": "Manage profile",
@@ -1694,8 +1681,6 @@ export const en: Record<keyof typeof id, string> = {
   "chat.webLocked": "This needed a web search — available from Pro",
 
   "chat.uploading": "Uploading attachments…",
-  "chat.waitingHere":
-    "Waiting on this chat's reply — open or start another chat if you want to ask something now.",
   "chat.answeringElsewhere":
     "This chat is being answered elsewhere — the screen catches up on its own once the reply lands.",
   "chat.maxConcurrent": "At most {count} chats at once — wait for one to finish.",
@@ -1751,10 +1736,12 @@ export const en: Record<keyof typeof id, string> = {
   "chat.rename": "Rename",
   "chat.deleteChat": "Delete chat",
 
-  "chat.instructions": "Response instructions",
+  // A tab label, not a section heading: the bar has to fit a phone.
+  "chat.tabInstructions": "Instructions",
   "chat.instructionsPlaceholder": "e.g. Answer briefly. Prefer bullets. Always include units.",
   "chat.instructionsNote": "Sent as the system message on every request, in every chat.",
   "chat.memory": "Memory",
+  "chat.memoryHow": "How memory works",
   "chat.memoryPlaceholder": "Add something worth remembering…",
   "chat.memoryNote":
     "Saved automatically when a message opens with “remember…”, “note to self…”, “keep in mind…”, “don’t forget…”, or “for future reference…”. Pinned memories are always included; the rest are picked by word overlap — so pin the facts that must always apply.",

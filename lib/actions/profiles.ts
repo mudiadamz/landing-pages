@@ -6,13 +6,18 @@ import { createClient as createSupabaseJS } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
-  normalizeRole,
+  normalizeAccountType,
   normalizePublisherStatus,
-  canSell,
-  type Role,
+  type AccountType,
   type PublisherStatus,
 } from "@/lib/profile-utils";
 import { ALL_FEATURE_KEYS, type FeatureKey } from "@/lib/features";
+import {
+  canManageSite,
+  canSellOnSite,
+  type SiteStanding,
+} from "@/lib/site-membership";
+import { canonicalSiteId, currentSiteId, editingSite } from "@/lib/site-resolve";
 import { sniffBrandImage } from "@/lib/site-brand";
 import { imageMaxBytes, imageMaxLabel } from "@/lib/upload-limit";
 import {
@@ -24,8 +29,8 @@ import {
 export type Profile = {
   id: string;
   full_name: string | null;
-  role: Role;
-  publisher_status: PublisherStatus;
+  /** Jenis akun. Menggantikan `role`; "publisher" bukan jenis akun lagi. */
+  account_type: AccountType;
   /**
    * When they proved they own the address, or null if they never have.
    * Not auth.users.email_confirmed_at — that only means "allowed to sign in"
@@ -36,39 +41,141 @@ export type Profile = {
   avatar_url: string | null;
 };
 
-/** Only users with profile.role === "admin" are admin. No fallback for missing profile. */
+/** Company saja. Tanpa cadangan kalau profilnya tidak ada. */
 export async function requireAdmin() {
   const profile = await getProfile();
-  return profile?.role === "admin";
+  return profile?.account_type === "company";
 }
 
-/** Admin or approved publisher — may create & sell products. */
+/**
+ * Boleh membuat & menjual produk **di mana pun**.
+ *
+ * Company dan Agent saja. Seorang publisher tidak lolos di sini karena izinnya
+ * terikat pada satu situs — dia lewat `canSellOnCurrentSite(siteId)`. Gate yang
+ * tidak menyebut situs tidak bisa menjawab pertanyaan yang jawabannya per situs.
+ */
 export async function canSellProducts() {
   const profile = await getProfile();
-  return !!profile && canSell(profile.role);
+  return profile?.account_type === "company" || profile?.account_type === "agent";
 }
 
-/** Feature access per role (admin = all), configured at /panel/roles. Cached. */
-export const getRolePermissions = unstable_cache(
-  async (): Promise<RolePermissions> => {
+/* -------------------------------------------------------------------------- *
+ * Kedudukan di sebuah situs.
+ *
+ * Tiga tabel menjawab tiga hal berbeda, dan sengaja tidak diringkas jadi satu
+ * "role": lp_profiles.account_type = jenis akunnya, lp_site_agents = situs yang
+ * dia kelola, lp_site_members = situs tempat dia jadi customer (dan apakah dia
+ * publisher di situ). Meringkasnya jadi satu nilai adalah persis yang dulu
+ * membuat "publisher" tersimpan di dua tempat sekaligus.
+ * -------------------------------------------------------------------------- */
+
+/**
+ * `cache()` = memoisasi per-request, bukan cache lintas request: ini data satu
+ * orang, tidak boleh masuk `unstable_cache` yang dibagi antar pengunjung. Layar
+ * panel menanyakannya beberapa kali dalam satu render.
+ */
+const readStanding = cache(
+  async (userId: string, siteId: string, accountType: AccountType): Promise<SiteStanding> => {
+    const empty = { accountType, isAgent: false, isMember: false, isPublisher: false };
+    if (!userId || !siteId) return empty;
+    const admin = createAdminClient();
+    const [{ data: agent }, { data: member }] = await Promise.all([
+      admin.from("lp_site_agents").select("user_id")
+        .eq("user_id", userId).eq("site_id", siteId).maybeSingle(),
+      admin.from("lp_site_members").select("is_publisher")
+        .eq("user_id", userId).eq("site_id", siteId).maybeSingle(),
+    ]);
+    return {
+      accountType,
+      isAgent: !!agent,
+      isMember: !!member,
+      isPublisher: !!member?.is_publisher,
+    };
+  },
+);
+
+/**
+ * Kedudukan orang yang sedang login di situs yang sedang dilihat panel.
+ *
+ * Situsnya boleh dikirim sebagai argumen. Kalau tidak, dipakai cakupan panel —
+ * dan itu satu-satunya tempat cookie scope dibaca untuk keputusan izin, supaya
+ * tidak ada layar yang diam-diam memutuskan dari cookie sendiri.
+ */
+export async function currentSiteStanding(siteId?: string): Promise<SiteStanding | null> {
+  const profile = await getProfile();
+  if (!profile) return null;
+  const id = siteId ?? (await editingSite()).id;
+  return readStanding(profile.id, id, profile.account_type);
+}
+
+/** Boleh mengurus situs ini — kontennya, setelannya, customer-nya. */
+export async function requireSiteAdmin(siteId?: string): Promise<boolean> {
+  return canManageSite(await currentSiteStanding(siteId));
+}
+
+/** Boleh membuat & menjual produk DI SITUS INI. */
+export async function canSellOnCurrentSite(siteId?: string): Promise<boolean> {
+  return canSellOnSite(await currentSiteStanding(siteId));
+}
+
+/**
+ * Catat orang ini sebagai customer situs ini, kalau belum.
+ *
+ * Idempoten: callback Duitku memang dikirim ulang, dan baris yang sudah ada
+ * tidak boleh ditimpa — `is_publisher` seseorang tidak boleh direset jadi false
+ * gara-gara dia membeli lagi. Karena itu `ignoreDuplicates`, bukan upsert.
+ *
+ * Best-effort di semua pemanggilnya: keanggotaan yang gagal tercatat adalah satu
+ * baris yang hilang, sementara melempar error di sini berarti signup gagal atau
+ * callback pembayaran tidak dibalas 200 — dua kerugian yang jauh lebih besar.
+ */
+export async function ensureSiteMembership(userId: string, siteId: string): Promise<void> {
+  if (!userId || !siteId) return;
+  try {
+    await createAdminClient()
+      .from("lp_site_members")
+      .upsert({ site_id: siteId, user_id: userId }, {
+        onConflict: "site_id,user_id",
+        ignoreDuplicates: true,
+      });
+  } catch (e) {
+    console.error("ensureSiteMembership error:", e);
+  }
+}
+
+/**
+ * Peta role→fitur untuk SATU situs, dengan baris kanonik sebagai cadangan.
+ *
+ * Dulu sengaja tidak di-scope: panel hanya dilayani domain kanonik, jadi kuncinya
+ * tepat satu baris. Dengan admin situs (fase 6) itu tidak cukup lagi — tiap situs
+ * boleh punya peta sendiri. Situs yang belum pernah mengaturnya memakai peta
+ * kanonik, jadi tidak ada domain yang tiba-tiba kehilangan delegasinya karena
+ * barisnya belum dibuat.
+ *
+ * siteId dikirim sebagai ARGUMEN, tidak pernah dibaca dari cookie di dalam sini:
+ * fungsi ter-cache tidak boleh menyentuh sumber dinamis, dan argumen itu juga
+ * yang jadi cache key per-tenant (invarian I1).
+ */
+const readRolePermissions = unstable_cache(
+  async (siteId: string, canonicalId: string): Promise<RolePermissions> => {
     try {
       const supabase = createSupabaseJS(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       );
-      // Deliberately NOT scoped by site_id. Role permissions govern the panel,
-      // which only the canonical domain serves, so exactly one row carries this
-      // key (see updateRolePermissions). limit(1) rather than single() so a
-      // stray second row degrades to "use the first" instead of throwing and
-      // locking every admin out of every feature.
+      const ids = [...new Set([siteId, canonicalId].filter(Boolean))];
+      if (!ids.length) return DEFAULT_ROLE_PERMISSIONS;
       const { data } = await supabase
         .from("lp_site_settings")
-        .select("value")
+        .select("site_id, value")
         .eq("key", "role_permissions")
-        .limit(1)
-        .maybeSingle();
-      if (!data?.value) return DEFAULT_ROLE_PERMISSIONS;
-      return normalizeRolePermissions(JSON.parse(data.value as string));
+        .in("site_id", ids);
+      const rows = data ?? [];
+      // Milik situs ini kalau ada; kalau tidak, milik kanonik.
+      const row =
+        rows.find((r) => r.site_id === siteId) ?? rows.find((r) => r.site_id === canonicalId);
+      if (!row?.value) return DEFAULT_ROLE_PERMISSIONS;
+      return normalizeRolePermissions(JSON.parse(row.value as string));
     } catch {
       return DEFAULT_ROLE_PERMISSIONS;
     }
@@ -77,6 +184,15 @@ export const getRolePermissions = unstable_cache(
   { revalidate: 120, tags: ["role-permissions"] },
 );
 
+/** Peta untuk situs yang sedang dilihat panel. */
+export async function getRolePermissions(siteId?: string): Promise<RolePermissions> {
+  const [site, canonicalId] = await Promise.all([
+    siteId ? Promise.resolve({ id: siteId }) : editingSite(),
+    canonicalSiteId(),
+  ]);
+  return readRolePermissions(site.id, canonicalId);
+}
+
 /**
  * Access check for an admin feature. A full admin has everything; otherwise the
  * feature must be granted to the user's role (customer/publisher) at /panel/roles.
@@ -84,24 +200,25 @@ export const getRolePermissions = unstable_cache(
 export async function requireFeature(feature: FeatureKey): Promise<boolean> {
   const profile = await getProfile();
   if (!profile) return false;
-  if (profile.role === "admin") return true;
-  if (profile.role === "customer" || profile.role === "publisher") {
-    const perms = await getRolePermissions();
-    return perms[profile.role].includes(feature);
-  }
-  return false;
+  if (profile.account_type === "company") return true;
+  const standing = await currentSiteStanding();
+  // Agent di situs yang sedang dilihat punya seluruh fitur untuk situs itu.
+  if (standing?.isAgent) return true;
+  // Sisanya: customer, dan peta izin membedakan customer biasa dari yang sudah
+  // jadi publisher DI SITUS INI.
+  const perms = await getRolePermissions();
+  return perms[standing?.isPublisher ? "publisher" : "customer"].includes(feature);
 }
 
 /** Feature keys the current user can access (all for admins) — drives the nav. */
 export async function getAccessibleFeatures(): Promise<FeatureKey[]> {
   const profile = await getProfile();
   if (!profile) return [];
-  if (profile.role === "admin") return [...ALL_FEATURE_KEYS];
-  if (profile.role === "customer" || profile.role === "publisher") {
-    const perms = await getRolePermissions();
-    return perms[profile.role];
-  }
-  return [];
+  if (profile.account_type === "company") return [...ALL_FEATURE_KEYS];
+  const standing = await currentSiteStanding();
+  if (standing?.isAgent) return [...ALL_FEATURE_KEYS];
+  const perms = await getRolePermissions();
+  return perms[standing?.isPublisher ? "publisher" : "customer"];
 }
 
 export const getProfile = cache(async (): Promise<Profile | null> => {
@@ -114,7 +231,7 @@ export const getProfile = cache(async (): Promise<Profile | null> => {
 
   const { data, error } = await supabase
     .from("lp_profiles")
-    .select("id, full_name, role, publisher_status, email_verified_at, avatar_url")
+    .select("id, full_name, account_type, email_verified_at, avatar_url")
     .eq("id", user.id)
     .single();
 
@@ -122,8 +239,7 @@ export const getProfile = cache(async (): Promise<Profile | null> => {
   return {
     id: data.id,
     full_name: data.full_name ?? null,
-    role: normalizeRole(data.role),
-    publisher_status: normalizePublisherStatus(data.publisher_status),
+    account_type: normalizeAccountType(data.account_type),
     email_verified_at: data.email_verified_at ?? null,
     avatar_url: data.avatar_url ?? null,
   } as Profile;
@@ -219,18 +335,28 @@ export async function applyAsPublisher(
   );
   if (tooLong) return { ok: false, error: "Isian terlalu panjang (maksimal 120 karakter)." };
 
+  // Pengajuan sekarang milik pasangan (orang, situs): dia melamar jadi publisher
+  // DI SITUS yang sedang dia buka, bukan di seluruh platform.
+  const siteId = await currentSiteId();
   const { data: current } = await supabase
     .from("lp_profiles")
-    .select("role, publisher_status")
+    .select("account_type")
     .eq("id", user.id)
     .single();
+  const { data: membership } = await createAdminClient()
+    .from("lp_site_members")
+    .select("is_publisher, publisher_status")
+    .eq("user_id", user.id)
+    .eq("site_id", siteId)
+    .maybeSingle();
 
-  const role = normalizeRole(current?.role);
-  const status = normalizePublisherStatus(current?.publisher_status);
+  const accountType = normalizeAccountType(current?.account_type);
+  const status = normalizePublisherStatus(membership?.publisher_status);
 
-  if (role === "admin") return { ok: false, error: "Admin tidak perlu mengajukan." };
-  if (role === "publisher" || status === "approved")
-    return { ok: false, error: "Anda sudah menjadi publisher." };
+  if (accountType === "company") return { ok: false, error: "Company tidak perlu mengajukan." };
+  if (accountType === "agent") return { ok: false, error: "Agent tidak perlu mengajukan." };
+  if (membership?.is_publisher || status === "approved")
+    return { ok: false, error: "Anda sudah jadi publisher di situs ini." };
   if (status === "pending") return { ok: false, error: "Pengajuan Anda sedang ditinjau." };
 
   // Privileged write: authenticated users cannot update publisher_status on their
@@ -259,9 +385,14 @@ export async function applyAsPublisher(
     }
   }
 
+  // Pengajuan mendarat di KEANGGOTAAN situs ini, bukan di profil. upsert, bukan
+  // update: orang boleh mengajukan di situs yang belum pernah dia beli apa pun,
+  // dan barisnya belum tentu ada.
   const { error } = await admin
-    .from("lp_profiles")
-    .update({
+    .from("lp_site_members")
+    .upsert({
+      site_id: siteId,
+      user_id: user.id,
       publisher_status: "pending",
       publisher_applied_at: new Date().toISOString(),
       publisher_ktp_path: ktpPath,
@@ -279,8 +410,7 @@ export async function applyAsPublisher(
       publisher_reject_note: null,
       publisher_reviewed_at: null,
       publisher_reviewed_by: null,
-    })
-    .eq("id", user.id);
+    }, { onConflict: "site_id,user_id" });
 
   if (error) {
     console.error("applyAsPublisher error:", error);
@@ -293,7 +423,8 @@ export async function applyAsPublisher(
 export type ProfileWithUser = {
   id: string;
   full_name: string | null;
-  role: Role;
+  account_type: AccountType;
+  /** Status pengajuan publisher DI SITUS yang sedang dibuka. */
   publisher_status: PublisherStatus;
   email: string | null;
 };
@@ -309,20 +440,24 @@ export async function getProfileWithUser(): Promise<ProfileWithUser | null> {
 
   let { data, error } = await supabase
     .from("lp_profiles")
-    .select("id, full_name, role, publisher_status")
+    .select("id, full_name, account_type")
     .eq("id", user.id)
     .single();
 
   if ((error || !data) && user) {
+    // No account_type: the column's default says 'customer', and a signed-in
+    // user may insert only (id, full_name) — naming any other column here is
+    // refused (20260919010000). That refusal is the point: this is the path an
+    // account without a profile takes, and it must not be a way to pick one's
+    // own account type.
     const { error: insertError } = await supabase.from("lp_profiles").insert({
       id: user.id,
       full_name: user.user_metadata?.full_name ?? null,
-      role: "customer",
     });
     if (!insertError || insertError.code === "23505") {
       const ret = await supabase
         .from("lp_profiles")
-        .select("id, full_name, role, publisher_status")
+        .select("id, full_name, account_type")
         .eq("id", user.id)
         .single();
       data = ret.data;
@@ -334,8 +469,19 @@ export async function getProfileWithUser(): Promise<ProfileWithUser | null> {
   return {
     id: data.id,
     full_name: data.full_name ?? null,
-    role: normalizeRole(data.role),
-    publisher_status: normalizePublisherStatus(data.publisher_status),
+    account_type: normalizeAccountType(data.account_type),
+    // Status pengajuan hidup di keanggotaan sekarang, dan keanggotaan itu
+    // per-situs — jadi yang dilaporkan adalah status di situs yang sedang dibuka.
+    publisher_status: normalizePublisherStatus(
+      (
+        await createAdminClient()
+          .from("lp_site_members")
+          .select("publisher_status")
+          .eq("user_id", data.id)
+          .eq("site_id", await currentSiteId())
+          .maybeSingle()
+      ).data?.publisher_status,
+    ),
     email: user.email ?? null,
   };
 }

@@ -2,7 +2,10 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { unstable_cache } from "next/cache";
 import { createClient as createSupabaseJS } from "@supabase/supabase-js";
+import { createClient as createServerClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { PANEL_SITE_COOKIE } from "@/lib/panel-site";
+import { normalizeAccountType } from "@/lib/profile-utils";
 import { DEFAULT_LOCALE, normalizeLocale, type Locale } from "@/lib/i18n";
 
 /**
@@ -145,7 +148,7 @@ async function safeCanonicalSite(): Promise<Site | null> {
   }
 }
 
-/** The host this request arrived on. Vercel forwards the real one. */
+/** The host this request arrived on. Caddy forwards the real one (X-Forwarded-Host). */
 export async function currentHost(): Promise<string> {
   const h = await headers();
   return normalizeHost(h.get("x-forwarded-host") ?? h.get("host"));
@@ -153,7 +156,7 @@ export async function currentHost(): Promise<string> {
 
 /**
  * The site serving this request. Falls back to the canonical site for any host
- * we don't recognise — preview deployments, *.vercel.app, a domain pointed at us
+ * we don't recognise — localhost, a staging hostname, a domain pointed at us
  * before it was added in the panel — and for a site that exists but is switched
  * off, so parking a domain never yields a broken page.
  */
@@ -220,17 +223,68 @@ export function canonicalOrigin(): string {
  * that doesn't exist. Anything unknown falls back to the canonical site, which is
  * what the screens did before they could target anything else.
  */
-export async function editingSite(): Promise<Site> {
-  const all = await listSites();
+export const editingSite = cache(async (): Promise<Site> => {
+  const allowed = await listMemberSites();
   const wanted = (await cookies()).get(PANEL_SITE_COOKIE)?.value?.trim();
-  const match = wanted ? all.find((s) => s.id === wanted) : undefined;
-  return (
-    match ??
-    all.find((s) => s.is_canonical) ??
-    all[0] ??
-    FALLBACK_SITE
-  );
-}
+  // Dicocokkan dengan situs yang BOLEH dibuka, bukan dengan semua situs. Cookie
+  // ini dikirim browser: tanpa pencocokan itu, mengganti satu nilai di devtools
+  // adalah pintu masuk ke storefront orang lain. Situs yang tidak boleh
+  // dibuka jatuh ke situs pertama yang boleh — bukan ke kanonik, yang justru
+  // situs yang paling mungkin bukan miliknya.
+  const match = wanted ? allowed.find((s) => s.id === wanted) : undefined;
+  if (match) return match;
+  if (allowed.length) return allowed.find((s) => s.is_canonical) ?? allowed[0];
+  // Bukan anggota situs mana pun (dan bukan platform admin). Panel tetap harus
+  // merender sesuatu — layar-layarnya punya gate sendiri.
+  const all = await listSites();
+  return all.find((s) => s.is_canonical) ?? all[0] ?? FALLBACK_SITE;
+});
+
+/**
+ * Situs yang boleh dibuka orang yang sedang login.
+ *
+ * Platform admin: semuanya. Selain itu: yang ada baris keanggotaannya
+ * (fase 1 & 2 dari docs/plans/hierarchical-users.md).
+ *
+ * Sengaja di sini, bukan di lib/actions/profiles.ts: profiles.ts memanggil
+ * editingSite(), jadi menaruhnya di sana membuat impor melingkar. Itu juga
+ * alasan user & role dibaca langsung di bawah alih-alih lewat getProfile().
+ */
+export const listMemberSites = cache(async (): Promise<Site[]> => {
+  const all = await listSites();
+  const supabase = await createServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return [];
+
+  const admin = createAdminClient();
+  /*
+   * Situs yang punya urusan kerja dengan orang ini: yang dia KELOLA (Agent) dan
+   * yang dia boleh JUALI (publisher).
+   *
+   * Keanggotaan biasa tidak masuk — "saya pernah beli di sini" bukan alasan
+   * membuka cakupan panel. Tapi izin jual iya: tanpa itu, seorang publisher di
+   * situs B akan selalu jatuh ke situs kanonik dan izin jualnya tidak pernah
+   * berlaku di panel. Ketahuan waktu mengujinya, bukan waktu menulisnya.
+   */
+  const [{ data: profile }, { data: agentRows }, { data: publisherRows }] = await Promise.all([
+    admin.from("lp_profiles").select("account_type").eq("id", user.id).maybeSingle(),
+    admin.from("lp_site_agents").select("site_id").eq("user_id", user.id),
+    admin
+      .from("lp_site_members")
+      .select("site_id")
+      .eq("user_id", user.id)
+      .eq("is_publisher", true),
+  ]);
+  const rows = [...(agentRows ?? []), ...(publisherRows ?? [])];
+  // Lewat normalizer, bukan perbandingan mentah: nilai lama masih mungkin ada,
+  // dan Company yang tidak dikenali di sini kehilangan seluruh daftar situsnya.
+  if (normalizeAccountType(profile?.account_type) === "company") return all;
+
+  const mine = new Set((rows ?? []).map((r) => r.site_id as string));
+  return all.filter((s) => mine.has(s.id));
+});
 
 /**
  * Admin-facing list for the panel. NOT cached across requests — admins have to see

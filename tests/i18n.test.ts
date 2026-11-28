@@ -144,9 +144,6 @@ describe("dictionary integrity", () => {
     Domain: ["panel.navDomains", "sites.domain"],
     "Identitas situs": ["panel.navBranding", "sites.identity"],
     Halaman: ["content.tabPages", "panel.navPages"],
-    // A dashboard stat ("how many buyers") beside a role name ("this user is a
-    // buyer"). English already splits them: "Buyers" and "Buyer".
-    Pembeli: ["panel.dashBuyers", "panel.roleCustomer"],
     // The sales section heading (plural in English) vs the invoice's label for
     // the one person being billed.
     Pelanggan: ["sales.customer", "sales.customers"],
@@ -172,6 +169,10 @@ describe("dictionary integrity", () => {
     // The 404 page's way out vs the enquiry route for a plan with no price on it.
     // English is already free to split them ("Contact us" / "Get in touch").
     "Hubungi kami": ["notFound.contact", "plan.contactUs"],
+    // The panel account menu's row label vs the chat's own appearance setting.
+    // Two different preference screens; neither should move when the other is
+    // reworded.
+    Tema: ["panel.themeLabel", "chat.theme"],
   };
 
   it("has no UNDECLARED duplicate values", () => {

@@ -31,13 +31,17 @@ Ringkasan yang paling sering dilanggar:
 | Mau apa | Ke mana |
 |---|---|
 | Aturan & pola arsitektur | [`docs/architecture.md`](docs/architecture.md) |
-| Multi-domain, tema, palet | [`docs/multi-domain.md`](docs/multi-domain.md) + README |
+| Multi-domain, tema, palet, PWA per-domain | [`docs/multi-domain.md`](docs/multi-domain.md) + [`docs/technical.md`](docs/technical.md) |
 | Template chat MbahGPT (+ backend-nya) | [`docs/mbahgpt.md`](docs/mbahgpt.md) |
-| Setup, script, env | [`README.md`](README.md), [`.env.example`](.env.example) |
+| Setup, script, env | [`docs/technical.md`](docs/technical.md), [`.env.example`](.env.example) |
+| Deploy (Docker + Caddy) | [`docs/technical.md`](docs/technical.md) → Deploy, `Dockerfile`, `docker-compose.yml`, `Caddyfile` |
+| Pitch produk (non-teknis) | [`README.md`](README.md) |
 | Menjalankan & menguji di mesin lokal | skill [`run-local`](.claude/skills/run-local/SKILL.md) |
 | Flow buat/edit produk (admin) | [`app/panel/CLAUDE.md`](app/panel/CLAUDE.md) |
 | Laporan kampanye iklan | `docs/campaign-reports/` |
-| Sisa string hardcode (i18n) | [`docs/i18n-backlog.md`](docs/i18n-backlog.md) — regen: `npm run i18n:scan` |
+| Rencana berjalan (multi-fase) | `docs/plans/` — status tiap fase ada di dokumennya sendiri |
+| Tes database, RLS, auth, storage | `tests/db/` (`pnpm test:db`) + [`docs/plans/test-before-leaving-supabase.md`](docs/plans/test-before-leaving-supabase.md) |
+| Sisa string hardcode (i18n) | [`docs/i18n-backlog.md`](docs/i18n-backlog.md) — regen: `pnpm i18n:scan` |
 
 ## Konvensi penting
 
@@ -54,12 +58,51 @@ Ringkasan yang paling sering dilanggar:
   Jangan `<input type="file">` telanjang: kartu itu yang memegang state kosong/terisi,
   nama + ukuran, tombol ganti/hapus, dan error. Dulu privat di `product-edit-form.tsx`,
   lalu layar lain menumbuhkan input sendiri yang bentuknya beda.
+- **Manajer paketnya pnpm**, versinya dipatok di `packageManager`. `npm install`
+  sengaja gagal (`scripts/only-pnpm.mjs`) — bukan soal selera: pin keamanan ada
+  di `pnpm-workspace.yaml` yang tidak dibaca npm, dan node_modules npm yang
+  di-hoist menyembunyikan dependency yang tidak pernah dideklarasikan.
+  - Setelan pnpm (`overrides`, `allowBuilds`) ada di **`pnpm-workspace.yaml`**,
+    bukan field `pnpm` di package.json — sejak pnpm 10 yang di package.json
+    diabaikan diam-diam.
+  - `allowBuilds` harus menjawab **setiap** install script dependency, termasuk
+    yang ditolak; install gagal selama masih ada yang belum diputuskan.
+- **Dua suite tes.** `pnpm test` murni — jalan tanpa Docker. `pnpm test:db` butuh
+  stack Supabase lokal dan menguji database, RLS, grant, auth, dan storage yang
+  sungguhan; menolak jalan kalau DB tertinggal dari file migration atau GoTrue
+  lokal beda dari produksi. **Jalankan `pnpm test:db` setelah setiap migration** —
+  suite murni tetap hijau waktu seluruh pendaftaran akun patah.
+  - **Policy harus sama dengan gerbang aplikasinya.** Aksi yang menggerbang
+    dengan `requireSiteAdmin`/`requireFeature` lalu menulis lewat client user
+    butuh policy yang meloloskan orang yang sama — kalau tidak, layar itu gagal
+    untuk orang yang dibuatkan layarnya. Kalau lebih longgar, satu panggilan
+    PostgREST dari browser melewati gerbangnya.
+  - **Grant kolom `lp_profiles` & `lp_landing_pages` adalah DAFTAR.** Kolom baru
+    tidak otomatis bisa ditulis user; putuskan, grant, dan perbarui daftar di
+    tesnya. (`avatar_url` gagal diam-diam sebulan karena ini.)
+  - Tabel `lp_` baru: RLS menyala, lalu policy **atau** masuk daftar
+    deny-all di `tests/db/rls-private.test.ts`. Snapshot permukaan keamanan
+    (`tests/db/__snapshots__/rls-surface…`) hanya diperbarui dengan sadar (`-u`).
+  - Tidak ada generated type — `tests/db/schema-contract.test.ts` yang memastikan
+    setiap kolom yang disebut kode memang ada.
 - Server Actions semua di `lib/actions/*.ts`.
 - Kontak support hardcode di `lib/constants.ts` (`SUPPORT_CONTACT`).
-- Selesai task → **commit** tanpa diminta. **Jangan `git push`** — diblokir di
-  settings (deny rule + PreToolUse hook), termasuk kalau diselipkan di rantai `&&`.
-  Adam yang push. (`.cursor/rules/commit-push-after-finish.mdc` masih menyebut push —
-  itu untuk Cursor.)
+- **Deploy: Docker, bukan Vercel lagi.** `docker compose --env-file .env.production
+  up -d --build` di server; Caddy di depan mengurus TLS untuk semua domain lewat
+  on-demand TLS, dan bertanya ke `/api/tls-check` (jawabannya dari `lp_sites`)
+  sebelum menerbitkan sertifikat. `NEXT_PUBLIC_*` disulih saat **build** — ganti
+  nilainya berarti build ulang, bukan restart.
+- Selesai task → **commit** tanpa diminta. `git push` **diizinkan** sejak
+  2026-09-19 (allow rule `Bash(git push:*)` di `~/.claude/settings.json`), tapi
+  tetap hanya kalau diminta — selesai ≠ siap terbit. Aturan lama "push diblokir
+  deny rule + PreToolUse hook" **tidak pernah benar-benar ada** mekanismenya;
+  yang menahan cuma kalimat ini.
+- **Author commit selalu Adam, bukan Claude.** Commit pakai
+  `git -c user.email=mudi.adamz@gmail.com -c user.name=mudiadamz` (Vercel dulu
+  menolak email lain — lihat memory), dan **tanpa trailer `Co-Authored-By:
+  Claude…`**. Ditegakkan di `~/.claude/settings.json` lewat
+  `attribution.commit: ""` dan `attribution.pr: ""`, jadi berlaku di semua repo,
+  bukan cuma yang ini.
 
 ## Auth & roles
 
@@ -79,9 +122,69 @@ Ringkasan yang paling sering dilanggar:
   Signup Google langsung terverifikasi (lihat trigger `lp_handle_new_user`). Selama belum
   verified, `EmailConfirmBanner` selalu tampil di `/panel`; admin melihat statusnya +
   filter "Belum verifikasi" di `/panel/users`.
-- **Profiles** (`lp_profiles`: `id`, `full_name`, `role`): `role ∈ {admin, customer}`. `getProfile()` cached; profil dibuat otomatis sebagai `customer` saat pertama diakses. `requireAdmin()` menjaga route admin.
-- **Hanya admin** boleh buat/edit landing page & akses Dashboard/Users/Categories/Contacts/Inbox/Custom JS. Customer melihat pembelian, invoice, review.
-- Role dinormalisasi case-insensitive via `lib/profile-utils.ts: normalizeRole()`.
+- **Tiga jenis akun: Company → Agent → Customer.** Satu akun global (email unik
+  se-project Supabase). Detail & riwayat keputusannya di
+  [`docs/plans/hierarchical-users.md`](docs/plans/hierarchical-users.md).
+  - **`lp_profiles.account_type`** = `company | agent | customer`. Jenis akunnya.
+    Tidak ada `role` lagi di tabel ini, dan **publisher bukan jenis akun**.
+  - **`lp_site_agents(site_id, user_id)`** = Agent mana mengelola situs mana.
+    Satu situs boleh punya beberapa Agent.
+  - **`lp_site_members(site_id, user_id, is_publisher, publisher_*)`** = customer
+    situs itu. Tabel ini **tidak menyimpan role**. `is_publisher` = customer ini
+    boleh menjual **di situs ini**; berkas KYC-nya ada di baris yang sama, jadi
+    verifikasinya per storefront.
+  - Company lintas situs dan tidak perlu baris di mana pun: dia yang membuat
+    situsnya, dan mengunci dirinya di luar domain baru adalah cara bodoh
+    kehilangan akses.
+  - Izin dijawab satu tempat: `lib/site-membership.ts` (`canManageSite`,
+    `canSellOnSite`) di atas `SiteStanding` — tiga fakta dari tiga tabel, sengaja
+    tidak diringkas jadi satu "role". Meringkasnya itu yang dulu membuat
+    "publisher" tersimpan di dua tempat sekaligus.
+- **Empat gate, jangan tertukar** (`lib/actions/profiles.ts`):
+  - `requireAdmin()` — Company. Untuk aksi yang **tidak boleh
+    didelegasikan**: buat/hapus situs, hapus akun, ban, ubah role platform.
+  - `requireSiteAdmin(siteId?)` — Agent situs itu (Company selalu lolos).
+    Dipakai layar & action per-situs. **Wajib menerima `siteId` yang dikirim
+    klien**, bukan situs yang kebetulan sedang dilihat.
+  - `canSellProducts()` — Company & Agent, tanpa menyebut situs.
+    `canSellOnCurrentSite(siteId)` versi per-situsnya, dan **itu yang dipakai
+    untuk publisher** — izin jualnya terikat satu situs, jadi gate yang tidak
+    menyebut situs tidak bisa menjawabnya.
+  - `requireFeature(key)` — Company dan Agent selalu lolos; selain
+    itu fitur harus diberikan ke role-nya di peta situs itu. Nav panel digambar
+    dari `getAccessibleFeatures()`.
+- **Delegasi fitur admin**: daftar fitur yang bisa diberikan ada di `lib/features.ts`
+  (`ADMIN_FEATURES`: stats, users, categories, contacts, inbox, hero, content, legal,
+  hiring, custom-js). Peta role→fitur disimpan di `lp_site_settings` key
+  `role_permissions` (`lib/role-permissions.ts`), diedit di `/panel/roles`, dibaca
+  lewat `getRolePermissions(siteId)` yang ter-cache (tag `role-permissions`).
+  **Per-situs**, dengan baris kanonik sebagai cadangan — situs yang belum pernah
+  mengaturnya tidak kehilangan delegasi hanya karena barisnya belum dibuat.
+- **Publisher (KYC)**: user melamar di `/panel/publisher` — nama legal, foto KTP +
+  selfie, alamat, rekening bank, persetujuan syarat — lalu
+  `lp_site_members.publisher_status` **situs itu** jadi `pending`. Ditulis dengan
+  service-role karena user tidak boleh menaikkan statusnya sendiri. Admin
+  menyetujui/menolak (`lib/actions/admin.ts`); `approved` menyalakan
+  `lp_site_members.is_publisher` untuk situs itu — **bukan** mengubah jenis akun.
+  Status ∈ `{none, pending, approved, rejected}`. Semua kolom `publisher_*` ada di
+  `lp_site_members` sejak `20260903000000`; di `lp_profiles` sudah tidak ada.
+- **Publisher hanya melihat miliknya sendiri**: pemisahan penjualan ada di
+  `lib/actions/sales.ts` (satu read yang sudah di-scope per-role), **bukan** di
+  halaman — supaya angka global tidak bisa diraih dengan merender komponen lain.
+- Customer melihat pembelian, invoice, review.
+- **Hapus user** (`DELETE /api/admin/users`, tombol di `/panel/users`): platform
+  admin saja — beda dari **keluarkan dari situs** (`fromSite: true`) yang boleh
+  dilakukan Agent dan hanya mencabut satu baris keanggotaan — ban itu kontrol yang bisa dibatalkan dan boleh didelegasikan, hapus tidak.
+  Ditolak untuk: diri sendiri, akun Company (turunkan dulu), dan akun yang
+  **masih punya produk** — `lp_landing_pages.user_id` cascade, jadi menghapus
+  pemiliknya ikut menghapus katalog beserta filenya. Foto KTP/selfie di bucket
+  `publisher-kyc` dihapus eksplisit (Storage tidak punya FK yang bisa cascade).
+- **Menghapus user tidak menghapus uangnya.** `lp_purchases.user_id` dan
+  `lp_plan_orders.user_id` sekarang **nullable + `ON DELETE SET NULL`**
+  (migration `20260829000000`): baris penjualannya tetap ada tanpa nama, jadi omzet,
+  jumlah penjualan, dan jejak invoice tidak berubah karena satu akun dihapus. Setiap
+  pembaca `user_id` di dua tabel itu **wajib** tahan NULL — `lib/actions/sales.ts`
+  dan `getStats`/`getCustomers` di `lib/actions/admin.ts` sudah.
 
 > Flow buat & edit landing page (admin) ada di `app/panel/CLAUDE.md` — kebaca otomatis
 > saat kerja di dalam `app/panel/`.
@@ -90,7 +193,7 @@ Ringkasan yang paling sering dilanggar:
 
 > **Rute ini pindah** dari `/lp/[slug]`. `next.config.ts` menyimpan redirect 308
 > `/lp/:slug → /preview/:slug` — wajib, karena iklan yang jalan menunjuk ke URL lama.
-> Preview juga **noindex** (lihat README → "Preview & SEO"), dan produk di sitemap
+> Preview juga **noindex** (lihat `docs/technical.md` → "Preview & SEO"), dan produk di sitemap
 > menunjuk `/checkout/[slug]`.
 
 - `getPageBySlug()` ambil `html_content`, `preview_type`, `preview_url` (di-`cache()`). `generateMetadata()` bangun OG/canonical.
@@ -133,13 +236,15 @@ GET /api/download/[slug]
 ```
 
 ### Tabel `lp_purchases`
-`id, user_id (FK auth.users), landing_page_id (FK lp_landing_pages), purchased_at, amount, payment_method, invoice_number (UNIQUE), UNIQUE(user_id, landing_page_id)`.
+`id, user_id (FK auth.users, **nullable** — NULL = akunnya sudah dihapus), landing_page_id (FK lp_landing_pages), purchased_at, amount, payment_method, invoice_number (UNIQUE), UNIQUE(user_id, landing_page_id)`.
 
 ## Tracking & analytics
 
 - `lib/analytics.ts`: helper gtag/fbq. Event: `view_item`, `begin_checkout`, `purchase`.
 - **Dedup Meta**: pixel browser & CAPI server pakai `eventId = merchantOrderId` yang sama → 1 konversi. `PurchaseTracker` cek localStorage agar tak double-fire saat refresh.
-- Script marketing diinject via `components/marketing-scripts.tsx`; chat via `components/tawk-chat.tsx`; custom JS global dari `lp_site_settings` (key `custom_js`) via panel Custom JS.
+- Script marketing diinject via `components/marketing-scripts.tsx`; custom JS global dari `lp_site_settings` (key `custom_js`) via panel Custom JS.
+- **Tracking & live chat per-situs** (`lp_site_settings` key `tracking`, `lib/tracking-config.ts`, diedit di `/panel/tracking`): GTM container id + property/widget Tawk.to, masing-masing punya fallback env (`NEXT_PUBLIC_GTM_ID`, `NEXT_PUBLIC_TAWK_*`). ID Tawk **dulu di-hardcode** — artinya tiap storefront niche membuka chat support milik bisnis lain. Dua ID-nya disimpan sebagai pasangan: satu kosong = chat mati, karena setengah pasangan menghasilkan URL embed yang 404 diam-diam.
+- `components/tawk-chat.tsx` menyembunyikan bubble di `/panel`, `/preview`, dan halaman depan template fullscreen — lewat `hideWidget()`, bukan dengan unmount: script Tawk menaruh iframe-nya sendiri di luar React, jadi unmount tidak menghapus apa pun.
 
 ## Flow sekunder
 
@@ -159,9 +264,14 @@ GET /api/download/[slug]
   ke model OpenRouter. Tabel `lp_chat_*`, inti di `lib/mbahgpt/`, streaming lewat
   `app/api/mbahgpt/chat`. Mati sendiri (halaman bilang "belum aktif") kalau
   `OPENROUTER_API_KEY` kosong. Detail & batasannya di [`docs/mbahgpt.md`](docs/mbahgpt.md).
-- **Paket pengguna** (Free/Pro/Business/Enterprise): bawaan batasnya di
+- **Paket pengguna** (Free/Pro/Business/Enterprise + dua slot cadangan
+  `tier5`/`tier6` yang dikirim tersembunyi): bawaan batasnya di
   `lib/plans.ts`, bisa ditimpa per-situs di `/panel/plans` (`lp_site_settings` key
   `plan_limits`) — baca lewat `resolvePlanLimits()`, jangan `PLANS[x].limits`.
+  Nama tier, keterangannya, dan apakah ditampilkan ada di key `plan_meta` — baca
+  lewat `resolvePlanMeta()`/`visiblePlanKeys()`, jangan `PLANS[x].label`.
+  `plan_meta.enabled: false` mematikan seluruh penjualan tier di situs itu:
+  `/upgrade` jadi 404 dan create-invoice menolak.
   Paket & masa aktif di `lp_profiles.plan` +
   `plan_expires_at`, harga per bulan per-situs di `lp_site_settings` key
   `plan_prices` (layar yang sama). Beli di `/upgrade` → `POST
@@ -182,5 +292,7 @@ wajib tidak tercatat sama sekali).
 
 ## Catatan migration
 
-- Migration berurutan timestamp di `supabase/migrations/`. Yang terbaru per Jun 2026: `category_parent`, `landing_assets_site_zip`, `pp_presence_owner`.
+- Migration berurutan timestamp di `supabase/migrations/`. **Jangan menyalin daftar
+  "yang terbaru" ke dokumen ini** — salinannya pasti basi (pernah tertinggal dua
+  bulan); `ls supabase/migrations | tail` yang benar.
 - Rangkaian `2026062100xx` adalah rename/merge tabel lama — perhatikan saat menyentuh nama tabel/kolom.

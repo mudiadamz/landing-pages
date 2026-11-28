@@ -1,13 +1,16 @@
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
-import { isCanonicalRequest, canonicalOrigin, currentSite, editingSite, listSites } from "@/lib/site-resolve";
+import { isCanonicalRequest, canonicalOrigin, currentSite } from "@/lib/site-resolve";
 import { siteBrand } from "@/lib/site-brand";
-import { getProfile, getAccessibleFeatures } from "@/lib/actions/profiles";
+import { getProfile, getAccessibleFeatures, canSellOnCurrentSite } from "@/lib/actions/profiles";
 import { getPublisherApplications } from "@/lib/actions/admin";
 import { getPanelPalette } from "@/lib/actions/site-settings";
 import { paletteCss, surfaceCss, PANEL_SURFACES } from "@/lib/palette";
 import { PanelSidebar } from "@/components/panel-sidebar";
+import { PanelTopbar } from "@/components/panel-topbar";
+import { PanelChrome } from "@/components/panel-chrome";
+import { PANEL_SIDEBAR_COOKIE, isSidebarCollapsed } from "@/lib/panel-chrome";
 import { EmailConfirmBanner } from "@/components/email-confirm-banner";
 import { EmailVerifyNotice } from "@/components/email-verify-notice";
 import { LocaleProvider } from "@/lib/i18n/client";
@@ -75,7 +78,7 @@ export default async function PanelLayout({
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  const canSell = profile?.role === "admin" || profile?.role === "publisher";
+  const canSell = await canSellOnCurrentSite();
   const displayName = profile?.full_name?.trim() || user?.email?.split("@")[0] || "User";
   // Our own flag, not auth's — since signup stopped waiting for confirmation,
   // auth.users.email_confirmed_at is true for everyone and says nothing about
@@ -92,21 +95,15 @@ export default async function PanelLayout({
   // The panel-wide site scope, for the one switcher in the sidebar. Admins only, and
   // only the fields the switcher renders — the full row would ship template, palette and
   // both image URLs into the client bundle for nothing.
-  const isAdmin = profile?.role === "admin";
-  const [allSites, scopedSite] = isAdmin
-    ? await Promise.all([listSites(), editingSite()])
-    : [[], null];
-  const siteOptions = allSites.map((s) => ({
-    id: s.id,
-    host: s.host,
-    name: s.name,
-    is_canonical: s.is_canonical,
-  }));
-
   const locale = await requestLocale();
+  // Read here, not on the client: the sidebar width has to be right in the FIRST
+  // paint, or every panel page opens 256px wide and snaps to 64px on hydration.
+  const collapsed = isSidebarCollapsed((await cookies()).get(PANEL_SIDEBAR_COOKIE)?.value);
+  const brand = siteBrand(await currentSite(), locale);
 
   return (
     <LocaleProvider locale={locale}>
+    <PanelChrome defaultCollapsed={collapsed}>
     <div className="min-h-screen bg-background text-foreground flex flex-col md:flex-row">
       {/* Panel palette (/panel/appearance). Rendered here so it exists only on
           panel routes, but the selectors are :root / html.dark — dialogs portal
@@ -119,18 +116,23 @@ export default async function PanelLayout({
         dangerouslySetInnerHTML={{ __html: paletteCss(palette) + surfaceCss(PANEL_SURFACES) }}
       />
       <PanelSidebar
-        role={profile?.role}
+        accountType={profile?.account_type}
         canSell={!!canSell}
-        displayName={displayName}
-        avatarUrl={profile?.avatar_url ?? ""}
         pendingActions={pendingActions}
         features={features}
-        sites={siteOptions}
-        editingSiteId={scopedSite?.id ?? ""}
-        brand={siteBrand(await currentSite(), locale)}
-        locale={locale}
+        brand={brand}
       />
       <div className="flex flex-1 flex-col min-w-0">
+        {/* In the content pane, not across the window: the sidebar keeps its own
+            full-height column, and the bar sits above the page it belongs to. */}
+        <PanelTopbar
+          displayName={displayName}
+          email={user?.email ?? null}
+          accountType={profile?.account_type}
+          avatarUrl={profile?.avatar_url ?? ""}
+          brand={brand}
+          locale={locale}
+        />
         <EmailVerifyNotice />
         {user && !emailVerified && <EmailConfirmBanner email={user.email ?? null} />}
         <main className="flex-1 min-w-0 max-w-5xl mx-auto w-full px-3 sm:px-6 py-6 sm:py-8 md:mx-0">
@@ -138,6 +140,7 @@ export default async function PanelLayout({
         </main>
       </div>
     </div>
+    </PanelChrome>
     </LocaleProvider>
   );
 }

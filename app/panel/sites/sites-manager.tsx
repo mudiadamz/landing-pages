@@ -7,12 +7,11 @@ import { createSite, updateSiteDomain, deleteSite, selectPanelSite } from "@/lib
 // Type-only, so nothing from site-resolve (which reads headers()) reaches the client.
 import type { Site } from "@/lib/site-resolve";
 import { DomainSetupGuide } from "./domain-setup-guide";
-import { VercelDomainStatus } from "./vercel-domain-status";
 import { useT } from "@/lib/i18n/client";
 
 /**
- * The PLUMBING half of a storefront: which hostname it answers on, whether it is
- * switched on, and its state at Vercel.
+ * The PLUMBING half of a storefront: which hostname it answers on and whether it
+ * is switched on.
  *
  * Everything cosmetic — name, tagline, search snippet, logo, icon, template,
  * palette, niche — moved to /panel/branding. The two were one form, which meant a
@@ -33,14 +32,12 @@ export function SitesManager({
   sites,
   canonicalHost,
   supabaseProjectUrl,
-  vercelAutomated,
   templateLabels,
   paletteLabels,
 }: {
   sites: Site[];
   canonicalHost: string;
   supabaseProjectUrl: string;
-  vercelAutomated: boolean;
   /** key -> label, so the summary line can name the template without the registry. */
   templateLabels: Record<string, string>;
   paletteLabels: Record<string, string>;
@@ -98,19 +95,13 @@ export function SitesManager({
         setMessage({ type: "err", text: res.error ?? t("common.failed") });
         return;
       }
-      // The row exists either way; what to say depends on how far Vercel got.
-      const v = res.vercel;
-      const vercelNote =
-        !v || v.kind === "not-configured"
-          ? t("sites.vercelRemember")
-          : v.kind === "error"
-            ? t("sites.vercelFailed", { error: v.error })
-            : v.state.verified
-              ? t("sites.vercelLive")
-              : t("sites.vercelPending");
+      // Barisnya ada; sisanya DNS. Tidak ada langkah "daftarkan ke penyedia"
+      // lagi — Caddy menerbitkan sertifikatnya sendiri begitu domainnya menunjuk
+      // ke server ini (lihat app/api/tls-check).
+      const dnsNote = t("sites.pointDnsNext");
       setMessage({
-        type: v?.kind === "error" ? "err" : "ok",
-        text: t("sites.domainAdded", { host: newDraft.host, note: vercelNote }),
+        type: "ok",
+        text: t("sites.domainAdded", { host: newDraft.host, note: dnsNote }),
       });
       setEditing(null);
       router.refresh();
@@ -155,9 +146,10 @@ export function SitesManager({
         </p>
       )}
 
-      {/* Adding a row here only makes the app READY to serve a domain. Vercel makes
-          the domain reach it and Supabase lets people sign in on it — both easy to
-          forget, and both fail in ways that look like a bug in this screen. */}
+      {/* Adding a row here only makes the app READY to serve a domain. DNS makes the
+          domain reach it (Caddy then issues the certificate by itself) and Supabase
+          lets people sign in on it — both easy to forget, and both fail in ways that
+          look like a bug in this screen. */}
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)] p-4 text-sm">
         <p className="font-medium text-foreground">{t("sites.threePlaces")}</p>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs text-[var(--muted)]">
@@ -166,14 +158,7 @@ export function SitesManager({
             {t("sites.placeHereWhat")}
           </li>
           <li>
-            <strong className="text-foreground">Vercel</strong> {t("sites.placeVercelWhat")}{" "}
-            {vercelAutomated ? (
-              <span className="text-green-700 dark:text-green-400">
-                {t("sites.vercelAuto")}
-              </span>
-            ) : (
-              <span>{t("sites.vercelManual")}</span>
-            )}
+            <strong className="text-foreground">DNS</strong> {t("sites.placeDnsWhat")}
           </li>
           <li>
             <strong className="text-foreground">Supabase</strong> {t("sites.placeSupabaseWhat")}
@@ -216,12 +201,12 @@ export function SitesManager({
                       {site.host}
                     </span>
                     {site.is_canonical && (
-                      <span className="rounded-full bg-[var(--primary)]/10 px-2 py-0.5 text-[11px] font-medium text-[var(--primary)]">
+                      <span className="rounded-full bg-[var(--primary)]/10 px-2 py-0.5 text-[0.6875rem] font-medium text-[var(--primary)]">
                         {t("sites.canonicalBadge")}
                       </span>
                     )}
                     {!site.active && (
-                      <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                      <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[0.6875rem] font-medium text-amber-600 dark:text-amber-400">
                         {t("sites.inactive")}
                       </span>
                     )}
@@ -274,12 +259,10 @@ export function SitesManager({
 
             {editing !== site.id && !site.is_canonical && (
               <div className="mt-3 space-y-2">
-                <VercelDomainStatus host={site.host} />
                 <DomainSetupGuide
                   host={site.host}
                   supabaseProjectUrl={supabaseProjectUrl}
                   canonicalHost={canonicalHost}
-                  vercelAutomated={vercelAutomated}
                 />
               </div>
             )}

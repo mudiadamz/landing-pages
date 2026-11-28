@@ -1,6 +1,6 @@
 # Multi-domain (beberapa storefront, satu sistem)
 
-Satu deployment Vercel melayani banyak domain. Tiap domain punya nama, tagline,
+Satu container Next di belakang Caddy melayani banyak domain. Tiap domain punya nama, tagline,
 deskripsi SEO, **template tampilan**, **palet warna**, tracking, hero, popup, dan
 custom JS sendiri — tapi **katalog produknya satu**. Domain memilih *kategori*, bukan produk, jadi tidak ada produk yang
 diduplikasi dan satu produk bisa tampil di beberapa storefront.
@@ -9,7 +9,7 @@ Dikelola di **dua layar**, dan pembagiannya disengaja:
 
 | Layar | Isi | Kenapa dipisah |
 |---|---|---|
-| **`/panel/sites`** (Situs → Domain) | hostname, aktif/nonaktif, status Vercel, panduan DNS & Supabase, tambah/hapus domain | Mengubah host butuh DNS, domain di Vercel, dan redirect URL di Supabase. Salah satu huruf dan storefront-nya tidak bisa diakses — atau diam-diam menampilkan situs utama selamanya. |
+| **`/panel/sites`** (Situs → Domain) | hostname, aktif/nonaktif, panduan DNS, tambah/hapus domain | Mengubah host butuh DNS yang benar, dan barisnya di sini yang mengizinkan sertifikat terbit. Salah satu huruf dan storefront-nya tidak bisa diakses — atau diam-diam menampilkan situs utama selamanya. |
 | **`/panel/branding`** (Situs → Identitas situs) | nama, tagline, deskripsi SEO, logo, ikon, template, palet, niche | Semuanya copy & styling: bisa dibalik, sering diubah, tanpa menyentuh dashboard pihak ketiga. |
 
 Dulu satu form. Akibatnya: mengganti logo berarti mengirim ulang field host, dan layar
@@ -58,18 +58,18 @@ Sekarang pilihannya ada di cookie `panel_site` (`lib/panel-site.ts`, httpOnly, p
   request — admin tetap melihat tulisannya sendiri): layout + halaman + `editingSite()`
   tadinya menghasilkan empat query identik per navigasi panel.
 
-Panduan langkah Vercel & Supabase dengan nilai yang sudah terisi ada di tiap baris
-domain di `/panel/sites` — dokumen ini versi lengkapnya.
+Panduan langkah DNS dengan nilai yang sudah terisi ada di tiap baris domain di
+`/panel/sites` — dokumen ini versi lengkapnya.
 
 ## Konsep
 
 | | |
 |---|---|
 | **Tabel** | `lp_sites` — `host`, `name`, `tagline`, `description`, `category_ids`, `template`, `palette`, `logo_url`, `icon_url`, `is_canonical`, `active` |
-| **Domain utama** | `is_canonical = true`. Satu-satunya. Memegang `/panel`, callback Duitku, dan jadi fallback untuk host yang tidak dikenal (preview deployment, `*.vercel.app`, domain yang diarahkan sebelum didaftarkan). |
+| **Domain utama** | `is_canonical = true`. Satu-satunya. Memegang `/panel`, callback Duitku, dan jadi fallback untuk host yang tidak dikenal (localhost, hostname staging, domain yang diarahkan sebelum didaftarkan). |
 | **Niche** | `category_ids` berisi kategori **induk**; sub-kategorinya ikut otomatis. **Kosong = seluruh katalog** — itu yang dipakai domain utama, bukan berarti "tidak tampilkan apa-apa". |
 | **Pengaturan** | `lp_site_settings` di-key `(site_id, key)`. Per-domain: `hero`, `site_content`, `tracking`, `promo_popup`, `custom_js`. Global (pinned ke domain utama): `panel_palette`, `role_permissions`. |
-| **Template** | `lp_sites.template` — frontend storefront: halaman depan, **header/menu, footer**, halaman kategori, dan daftar kategori. Teks bebas divalidasi terhadap `lib/templates/registry.tsx`, **bukan** enum DB, jadi menambah template tidak butuh migration; key tak dikenal jatuh ke `default`. Tiga tema sekarang: `default` (Marketplace), `pustaka` (rak buku), `linkbio` (Linktree). Slot kategori **opsional** — yang kosong jatuh ke versi Marketplace, termasuk chrome-nya. Detail: README → "Template tampilan". |
+| **Template** | `lp_sites.template` — frontend storefront: halaman depan, **header/menu, footer**, halaman kategori, dan daftar kategori. Teks bebas divalidasi terhadap `lib/templates/registry.tsx`, **bukan** enum DB, jadi menambah template tidak butuh migration; key tak dikenal jatuh ke `default`. Tiga tema sekarang: `default` (Marketplace), `pustaka` (rak buku), `linkbio` (Linktree). Slot kategori **opsional** — yang kosong jatuh ke versi Marketplace, termasuk chrome-nya. Detail: [`technical.md`](technical.md) → "Template tampilan". |
 | **Palet** | `lp_sites.palette` — kunci preset dari `lib/palette.ts` (bukan hex), diinjeksi sebagai `<style>` di body `app/layout.tsx`. Menimpa 4 token mood; latar/teks/border tetap. |
 | **Logo & ikon** | `lp_sites.logo_url` (wordmark lebar, untuk header) dan `lp_sites.icon_url` (persegi: favicon, PWA, apple-touch, avatar Link in bio). Keduanya URL publik di bucket `landing-assets` prefix `sites/`. NULL = lambang ADM.UIUX. Detail: bagian "Logo & ikon" di bawah. |
 | **Nonaktif** | `active = false` → domain itu menampilkan situs utama, bukan halaman error. |
@@ -128,43 +128,31 @@ Sisanya di **`/panel/branding`** (Situs → Identitas situs), tiga blok:
 - **Tampilan** — template dan palet.
 - **Katalog (niche)** — centang kategori induk. Kosong = seluruh katalog.
 
-### 2. Vercel — supaya domainnya sampai ke aplikasi
+### 2. DNS — supaya domainnya sampai ke aplikasi
 
-**Bisa otomatis.** Kalau `VERCEL_API_TOKEN` diset, panel menambahkan domain ke
-project sendiri lewat REST API Vercel (`POST /v10/projects/{id}/domains`) begitu
-domain dibuat. Kartu domain di `/panel/sites` menampilkan statusnya —
-*Aktif di Vercel* / *Menunggu DNS* / *Belum di Vercel* — plus tombol
-**Tambah ke Vercel** dan **Cek verifikasi**, dan record DNS yang diminta Vercel
-kalau domainnya butuh diverifikasi.
+**Hanya satu langkah, dan itu di registrar.** Arahkan domainnya ke IP server yang
+menjalankan stack Docker — A record (atau CNAME ke domain kanonik untuk
+subdomain). Tidak ada lagi "daftarkan domain ini ke hosting": tidak ada dashboard
+pihak ketiga yang perlu tahu.
 
-Env yang dibutuhkan (lihat `.env.example`):
+**Sertifikatnya terbit sendiri.** Caddy memakai on-demand TLS: saat permintaan
+HTTPS pertama untuk domain itu datang, Caddy bertanya dulu ke
+`/api/tls-check?domain=<host>`, dan route itu menjawab 200 hanya kalau host-nya
+ada di `lp_sites` dan aktif. Jadi baris yang barusan disimpan di langkah 1
+**itulah** izin terbitnya sertifikat — urutannya penting: baris dulu, baru DNS.
 
-```
-VERCEL_API_TOKEN=      # Vercel → Account Settings → Tokens
-VERCEL_PROJECT_ID=     # dari .vercel/project.json (projectId)
-VERCEL_TEAM_ID=        # dari .vercel/project.json (orgId)
-```
+> **Gerbangnya tidak boleh dibuat selalu 200.** Tanpa gerbang, siapa pun yang
+> mengarahkan domainnya ke IP server ini memaksa Caddy meminta sertifikat untuk
+> domain itu, dan Let's Encrypt punya rate limit per akun — orang lain bisa
+> menghabiskan kuota kita. Alasan lengkapnya ada di `app/api/tls-check/route.ts`.
 
-> **Token Vercel itu luas.** Scope-nya per akun/team, bukan per endpoint — tidak
-> ada token "domains saja", jadi token ini bisa melakukan apa pun yang team bisa
-> (termasuk menghapus project). Simpan sebagai env server (**jangan** pakai
-> prefix `NEXT_PUBLIC_`), batasi ke team, dan beri masa kedaluwarsa. Semua
-> pemakaiannya ada di `lib/vercel-domains.ts` dan setiap pemanggil lewat
-> `requireAdmin()`.
+**Menghapus baris di panel = domainnya berhenti dilayani** (gerbang TLS ikut
+menutup), tapi DNS-nya tidak ikut berubah. Kalau mau benar-benar melepas, cabut
+juga record-nya di registrar.
 
-Tanpa token, langkahnya manual dan panduan di panel tetap menampilkan nilai yang
-perlu dipasang. **Menghapus domain di panel tidak melepasnya dari Vercel** —
-disengaja, supaya tidak mematikan domain hidup hanya karena mau di-repoint.
-
-Kalau manual: Project **`landing_pages`** → Settings → Domains → **Add**.
-
-- **Subdomain `admuiux.com`** (mis. `resep.admuiux.com`) — DNS-nya sudah di Vercel,
-  jadi langsung jalan. Tidak perlu beli domain, SSL otomatis.
-- **Domain terpisah** — Vercel menampilkan record DNS yang harus dipasang di
-  registrar (nameserver atau A/CNAME). **Ikuti yang Vercel tampilkan**, jangan
-  nilai dari catatan lama — nilainya bisa berubah. SSL otomatis setelah verifikasi.
-
-Batas domain per project: Hobby 50, Pro *soft limit* 100.000. Tidak akan kena.
+Batas jumlah domain: tidak ada di sisi aplikasi. Yang membatasi cuma rate limit
+Let's Encrypt (50 sertifikat per domain terdaftar per minggu) — jauh di atas
+kecepatan menambah storefront.
 
 ### 3. Supabase — **tidak ada yang perlu diubah**
 
@@ -216,7 +204,7 @@ curl -s -o /dev/null -w '%{redirect_url}\n' \
 Balasannya memuat `/auth/callback` → terdaftar. Balasannya `admuiux.com/` telanjang →
 sudah tidak, dan login patah di mana-mana.
 
-**Localhost dan preview `*.vercel.app`** tidak lewat jalan memutar ini: pelemparnya
+**Localhost dan hostname staging** tidak lewat jalan memutar ini: pelemparnya
 hanya mau mengirim ke host yang ada di `lp_sites`, jadi host asing malah akan
 tersangkut di domain kanonik. Keduanya tetap callback ke dirinya sendiri dan tetap
 butuh baris sendiri di daftar — untuk `http://localhost:3000/auth/callback` sudah ada.
@@ -249,7 +237,7 @@ Dua upload di `/panel/branding`, bukan satu, karena bentuk dan tugasnya berbeda:
 | Bentuk | lebar / wordmark | **persegi**, min. 192×192 |
 | Format | PNG · WebP · JPEG · SVG | PNG · WebP · SVG (**tanpa JPEG**) |
 | Maks | 300 KB | 200 KB |
-| Dipakai di | header semua template, JSON-LD `logo` | tab browser, PWA/install, apple-touch, avatar Link in bio |
+| Dipakai di | header semua template, JSON-LD `logo` | tab browser, PWA/install, apple-touch, splash iOS, kartu OG, avatar Link in bio |
 
 Kalau satu kolom dipakai untuk keduanya, hasilnya: wordmark terpotong di tab browser,
 atau lambang seukuran stempel di header. JPEG ditolak untuk ikon karena tidak punya
@@ -286,8 +274,73 @@ installability, sama seperti untuk ikon SVG.
 **Ikon baru tidak langsung terlihat di tab.** Browser meng-cache favicon lebih
 agresif daripada halaman; hard reload atau tab baru.
 
-**Satu permukaan yang masih ADM.UIUX di semua domain:** `app/opengraph-image.tsx`
-— kartu OG default, gambar dengan teks yang di-bake. Belum per-domain.
+## PWA: ikon, warna, dan splash screen
+
+Yang dibaca **OS**, bukan browser — dan karena itu tidak bisa ikut CSS. Manifest
+`background_color`, `theme-color`, ikon home-screen, dan launch image iOS semuanya
+dipakai *sebelum* satu byte CSS ada, jadi nilainya harus dikirim terpisah. Satu
+sumber: **`lib/site-appearance.ts`** (`siteAppearance(site, template)`), dipakai
+empat permukaan — `app/manifest.ts`, `app/layout.tsx`, `/api/splash`,
+`/api/site-icon`.
+
+| Permukaan | Dari mana | Catatan |
+|---|---|---|
+| `theme_color` / `background_color` | `template.surfaces.background` | Dulu `#fdfcfb` mati — di template hangat (linkbio, mbahgpt) install-nya berkedip putih dulu |
+| `<meta name="theme-color">` | sama | Cover color halaman depan tetap menang (`data-locked`) |
+| Ikon tab | `lp_sites.icon_url` apa adanya | File asli, tanpa diproses |
+| `apple-touch-icon` | **`/api/site-icon/apple-180.png`** | iOS tidak menerima SVG dan merender PNG transparan di atas hitam |
+| Manifest `maskable` | **`/api/site-icon/maskable-{192,512}.png`** | Launcher Android memotong jadi lingkaran; mark digambar 60% biar sudutnya selamat |
+| Launch image iOS | **`/api/splash/{w}x{h}-{light,dark}.png`** | 17 ukuran layar × 2 skema |
+
+**Splash-nya dirender per request, bukan file.** Dulu 34 PNG di `public/splash`
+yang di-generate dari `public/icon-512.png` — aset build-time, dan aset build-time
+tidak bisa berbeda per host (alasan yang sama persis dengan `app/icon.svg` di atas),
+jadi tiap domain niche booting dengan lambang ADM.UIUX di atas warna ADM.UIUX.
+`scripts/gen-ios-splash.mjs` dan `pnpm gen:splash` ikut dihapus.
+
+Dua hal yang menjaga route itu tetap murah dan aman:
+
+- **URL-nya bawa `?v=`**, sidik jari dari nama+ikon+warna. Isinya `immutable` satu
+  tahun di CDN, tapi berubah URL begitu situsnya ganti identitas.
+- **Ukurannya allow-list** (`parseSplashSpec`, `parseIconSpec`). Route yang mau
+  menggambar ukuran apa pun dari URL itu generator gambar terbuka — satu request
+  20000×20000 sudah cukup untuk menghabiskan memori server, dan tidak perlu login.
+
+**Ikon WebP tidak muncul di splash.** `next/og` merender lewat satori → resvg, yang
+bisa PNG, JPEG, dan SVG — bukan WebP. Ikon WebP tetap benar di tab browser dan di
+manifest; di splash & ikon home-screen ia jatuh ke **inisial situs** di atas warna
+situs (`brandInitials()`, sama seperti avatar Link in bio). Salah lambang, tapi
+masih storefront yang benar — lebih baik daripada kotak kosong. Pakai PNG atau SVG
+kalau ingin lambangnya ikut.
+
+**Kartu OG juga per-domain sekarang** (`app/opengraph-image.tsx`): nama situs,
+tagline, deskripsi, ikon, dan garis atas dari `primary` palet domain itu — di atas
+warna halaman template-nya. Sebelumnya satu gambar dengan teks "ADM.UIUX" dan
+"admuiux.com" yang di-bake, jadi link ke storefront niche tampil sebagai merek
+orang lain di WhatsApp.
+
+## Siapa boleh mengurus domain ini
+
+Sejak `lp_site_members` ada, "admin" bukan satu tingkat lagi. Tiga istilah,
+dijelaskan lengkap di [`plans/hierarchical-users.md`](plans/hierarchical-users.md):
+
+- **Company** (`lp_profiles.role = 'admin'`) melihat semua domain dan
+  satu-satunya yang boleh menambah/menghapus domain, mengangkat Company lain,
+  dan menghapus akun.
+- **Agent** (`lp_site_members.role = 'admin'`) mengurus konten, setelan, dan
+  anggota **domain itu saja**. Filter situs di tiap layar per-domain hanya
+  memuat domain yang jadi keanggotaannya, dan cookie `panel_site` dicocokkan
+  dengan daftar itu — mengganti nilainya di devtools tidak membuka domain orang
+  lain. Agent satu domain tidak melihat filternya sama sekali: tidak ada yang
+  bisa dipilih.
+- **Customer** (`lp_site_members.role = 'customer'`) pembeli di domain itu.
+
+Konsekuensi yang mudah terlewat: **panel tetap hanya dilayani domain kanonik**,
+jadi Agent sebuah domain niche pun login di sana. Sesi Supabase tidak lintas
+domain, dan itu tidak berubah.
+
+Detail, fase, dan keputusan yang masih terbuka ada di
+[`plans/hierarchical-users.md`](plans/hierarchical-users.md).
 
 ## Yang perlu diketahui
 

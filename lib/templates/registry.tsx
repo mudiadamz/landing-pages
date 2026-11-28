@@ -155,8 +155,10 @@ export type TemplateDef = {
   /**
    * The homepage is a full-viewport app that owns the bottom edge of the screen.
    *
-   * Read in app/layout.tsx, which then leaves the site-wide floating widgets off
-   * that one route. Declared rather than sniffed, for the same reason as
+   * Read in app/layout.tsx and handed to the site-wide floating widgets, which
+   * match it against the live pathname themselves — the layout cannot, because
+   * its own pathname comes from a header and a header is only read on a full
+   * document load. Declared rather than sniffed, for the same reason as
    * `hasBottomNav`: only the template knows what it draws, and the alternative is
    * a support bubble parked on top of a send button — which is exactly what the
    * Tawk launcher did on the chat template before this existed.
@@ -254,13 +256,14 @@ export const TEMPLATES: Record<string, TemplateDef> = {
     // things fighting for that strip on a phone means one of them wins by accident.
     hasBottomNav: false,
     fullscreenHome: true,
-    // Warm paper page, white cards — the palette the standalone app was designed
-    // in. A long transcript is long-form reading, and a tinted ground fights it.
-    surfaces: { background: "#faf8f5", card: "#ffffff" },
-    // Jade & Mango: the accent is the closest preset to the original's amber, and
-    // the accent here is load-bearing (the assistant's mark, the active session,
-    // the send button) rather than decorative.
-    defaultPalette: "jade",
+    // Aged paper, and a card a shade nearer white so a bubble still lifts off it.
+    //
+    // This is the one place the poster's parchment is allowed to be literal, and
+    // it is deliberately WEAKER than the poster: at full strength the ground
+    // starts competing with a long transcript, which is long-form reading. The
+    // ornament carries the theme; the paper only has to agree with it.
+    surfaces: { background: "#f5edda", card: "#fffaf0", rule: "#cbb583" },
+    defaultPalette: "wayang",
   },
 };
 

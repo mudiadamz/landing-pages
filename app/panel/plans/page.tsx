@@ -1,10 +1,12 @@
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/actions/profiles";
-import { getPlanLimits, getPlanPrices } from "@/lib/actions/site-settings";
+import { requireSiteAdmin } from "@/lib/actions/profiles";
+import { editingSite } from "@/lib/site-resolve";
+import { PanelSiteFilter } from "@/components/panel-site-filter";
+import { getPlanLimits, getPlanMeta, getPlanPrices } from "@/lib/actions/site-settings";
 import { PanelPageHeader } from "@/components/panel-page-header";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
-import { resolveAllPlanLimits } from "@/lib/plans";
+import { resolveAllPlanLimits, resolveAllPlanMeta } from "@/lib/plans";
 import { PlansForm } from "./plans-form";
 
 /**
@@ -21,14 +23,27 @@ import { PlansForm } from "./plans-form";
  */
 export default async function PlansPage() {
   const t = translator(await requestLocale());
-  if (!(await requireAdmin())) redirect("/panel");
+  if (!(await requireSiteAdmin())) redirect("/panel");
 
-  const [prices, overrides] = await Promise.all([getPlanPrices(), getPlanLimits()]);
+  // Situs yang sedang difilter, bukan host request. Tanpa ini layar ini membaca
+  // dan menulis setelan situs KANONIK apa pun pilihan filternya — filter yang
+  // tidak memfilter apa-apa lebih buruk daripada tidak ada filter.
+  const site = await editingSite();
+  const [prices, overrides, meta] = await Promise.all([
+    getPlanPrices(site.id),
+    getPlanLimits(site.id),
+    getPlanMeta(site.id),
+  ]);
 
   return (
     <div className="space-y-6">
+      <PanelSiteFilter />
       <PanelPageHeader backHref="/panel" title={t("panel.navPlans")} />
-      <PlansForm initialPrices={prices} initialLimits={resolveAllPlanLimits(overrides)} />
+      <PlansForm siteId={site.id}
+        initialPrices={prices}
+        initialLimits={resolveAllPlanLimits(overrides)}
+        initialMeta={{ enabled: meta.enabled, plans: resolveAllPlanMeta(meta) }}
+      />
     </div>
   );
 }

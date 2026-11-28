@@ -2,13 +2,13 @@ import { redirect } from "next/navigation";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
 import Link from "next/link";
-import { requireAdmin } from "@/lib/actions/profiles";
+import { requireSiteAdmin } from "@/lib/actions/profiles";
 import { getCategories } from "@/lib/actions/landing-pages";
-import { editingSite, listSites, isCanonicalRequest, canonicalOrigin } from "@/lib/site-resolve";
+import { editingSite, isCanonicalRequest, canonicalOrigin } from "@/lib/site-resolve";
 import { templatePickerOptions } from "@/lib/templates/registry";
 import { paletteOptions } from "@/lib/palette";
 import { LOCALE_OPTIONS } from "@/lib/i18n/locales";
-import { SiteScopeNotice } from "@/components/site-scope-notice";
+import { PanelSiteFilter } from "@/components/panel-site-filter";
 import { SiteProfileForm } from "./site-profile-form";
 
 export async function generateMetadata() {
@@ -19,7 +19,7 @@ export async function generateMetadata() {
  * The CONTENT half of a storefront: what it is called, what it looks like, and which
  * slice of the catalog it shows.
  *
- * Split out of /panel/sites, which now owns only the plumbing (hostname, Vercel, on
+ * Split out of /panel/sites, which now owns only the plumbing (hostname, on
  * or off). Follows the same shape as the other per-domain settings screens — hero,
  * konten situs, tracking, popup, custom JS — so which storefront you are editing comes
  * from the panel-wide scope cookie set by the sidebar switcher, not from the host and
@@ -27,15 +27,14 @@ export async function generateMetadata() {
  */
 export default async function BrandingPage() {
   const t = translator(await requestLocale());
-  if (!(await requireAdmin())) redirect("/panel");
+  if (!(await requireSiteAdmin())) redirect("/panel");
 
   // Same belt-and-braces guard as /panel/sites: this screen rewrites a site row, and
   // app/panel/layout.tsx already keeps admin routes on the canonical origin.
   if (!(await isCanonicalRequest())) redirect(`${canonicalOrigin()}/panel/branding`);
 
-  const [site, sites, categories] = await Promise.all([
+  const [site, categories] = await Promise.all([
     editingSite(),
-    listSites(),
     getCategories(),
   ]);
   const rootCategories = categories.filter((c) => !c.parent_id);
@@ -52,7 +51,7 @@ export default async function BrandingPage() {
         <h1 className="text-xl font-semibold tracking-tight">{t("sites.identityAndLook")}</h1>
       </div>
 
-      <SiteScopeNotice host={site.host} name={site.name} siteCount={sites.length} />
+      <PanelSiteFilter />
 
       {/* Keyed on the site so switching resets the form to that site's values instead
           of keeping the previous one's in component state — the same reason the hero

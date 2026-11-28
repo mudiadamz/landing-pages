@@ -8,7 +8,7 @@ import { useT } from "@/lib/i18n/client";
  *
  * Adding a row to lp_sites makes the app ready to serve a domain; it does not make
  * the domain reach the app, and it does not let anyone sign in on it. Those live in
- * Vercel and Supabase. Written per-domain with the real strings filled in, because
+ * DNS and Supabase. Written per-domain with the real strings filled in, because
  * the failure mode is pasting a nearly-right URL and getting a redirect error with
  * no clue which of the three places is wrong.
  */
@@ -28,7 +28,7 @@ function Copy({ value }: { value: string }) {
           setDone(false);
         }
       }}
-      className="shrink-0 rounded-md border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-[11px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--primary)] hover:text-foreground"
+      className="shrink-0 rounded-md border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-[0.6875rem] font-medium text-[var(--muted)] transition-colors hover:border-[var(--primary)] hover:text-foreground"
     >
       {done ? t("sites.copied") : t("sites.copy")}
     </button>
@@ -38,7 +38,7 @@ function Copy({ value }: { value: string }) {
 function Value({ children }: { children: string }) {
   return (
     <span className="flex min-w-0 items-center gap-2 rounded-md bg-[var(--card)] px-2 py-1">
-      <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground">
+      <code className="min-w-0 flex-1 truncate font-mono text-[0.6875rem] text-foreground">
         {children}
       </code>
       <Copy value={children} />
@@ -59,7 +59,7 @@ function Step({
 }) {
   return (
     <li className="flex gap-3">
-      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--primary)]/10 text-[11px] font-semibold text-[var(--primary)]">
+      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--primary)]/10 text-[0.6875rem] font-semibold text-[var(--primary)]">
         {n}
       </span>
       <div className="min-w-0 flex-1 space-y-1.5">
@@ -77,13 +77,10 @@ export function DomainSetupGuide({
   host,
   supabaseProjectUrl,
   canonicalHost,
-  vercelAutomated,
 }: {
   host: string;
   supabaseProjectUrl: string;
   canonicalHost: string;
-  /** A token is configured, so the panel adds the domain to Vercel itself. */
-  vercelAutomated: boolean;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -102,9 +99,7 @@ export function DomainSetupGuide({
             {t("sites.guideHeading")}
           </span>
           <span className="block text-xs text-[var(--muted)]">
-            {vercelAutomated
-              ? t("sites.guideSubAuto", { host })
-              : t("sites.guideSubManual", { host })}
+            {t("sites.guideSub", { host })}
           </span>
         </span>
         <span className="shrink-0 text-xs font-medium text-[var(--primary)]">
@@ -114,29 +109,12 @@ export function DomainSetupGuide({
 
       {open && (
         <ol className="space-y-4 border-t border-[var(--border)] px-3 py-3">
-          <Step
-            n={1}
-            title={
-              vercelAutomated
-                ? t("sites.step1TitleAuto")
-                : t("sites.step1Title")
-            }
-            where="Vercel"
-          >
-            {vercelAutomated ? (
-              <p>{t("sites.vercelAutoBody")}</p>
-            ) : (
-              <>
-                <p>
-                  {t("sites.vercelManualProject")}{" "}
-                  <strong className="text-foreground">landing_pages</strong>{" "}
-                  {t("sites.vercelManualPath")}{" "}
-                  <strong className="text-foreground">Add</strong>
-                  {t("sites.vercelManualThenEnter")}
-                </p>
-                <Value>{host}</Value>
-              </>
-            )}
+          {/* Satu-satunya langkah di luar aplikasi ini. Sertifikatnya tidak
+              perlu diurus: Caddy menerbitkannya sendiri saat permintaan pertama
+              untuk domain ini datang, sesudah menanyakan domainnya ke
+              /api/tls-check — dan baris yang barusan disimpan itu jawabannya. */}
+          <Step n={1} title={t("sites.step1Title")} where="DNS">
+            <p>{t("sites.dnsBody")}</p>
             {isSubdomain ? (
               <p>
                 {t("sites.subdomainOfBefore")}{" "}
@@ -148,7 +126,7 @@ export function DomainSetupGuide({
             )}
           </Step>
 
-          <Step n={2} title={t("sites.step2Title")} where={t("sites.stepWhereAuto")}>
+          <Step n={2} title={t("sites.step2Title")} where="Supabase">
             <p>{t("sites.authLegacy", { host, canonical: canonicalHost })}</p>
             <p>
               {t("sites.authNowBefore", { host, canonical: canonicalHost })}{" "}

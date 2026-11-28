@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { PanelSiteFilter } from "@/components/panel-site-filter";
 import Link from "next/link";
 import { getSalesOverview, type SalesOverview, type RecentSale } from "@/lib/actions/sales";
 import { getCustomers, type CustomerRow } from "@/lib/actions/admin";
@@ -57,6 +58,7 @@ export default async function SalesPage() {
 
   return (
     <div className="space-y-6">
+      <PanelSiteFilter />
       <div>
         <h1 className="text-xl font-semibold tracking-tight">{t("panel.navSales")}</h1>
         <p className="mt-1 text-sm text-[var(--muted)]">
@@ -406,7 +408,7 @@ function Table({
 async function RevokedTag() {
   const t = translator(await requestLocale());
   return (
-    <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
+    <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[0.6875rem] font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
       {t("sales.revokedTag")}
     </span>
   );
