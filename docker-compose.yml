@@ -1,16 +1,23 @@
-# Deployment produksi: Postgres, app, dan Caddy — semuanya di server ini.
+# Deployment produksi: Postgres, app, dan Caddy — semuanya di satu server Linux
+# biasa (docs/plans/linux-server-deploy.md). Jangan menjalankan ini dengan
+# tangan; yang menjalankannya:
 #
-#   docker compose --env-file .env.production up -d --build
+#   scripts/deploy.sh <sha>     (dipanggil CI sesudah tes hijau, atau oleh orang)
+#
+# Image-nya DIBANGUN CI (ghcr.io/…:<sha>) dan dipilih lewat APP_IMAGE — server
+# tidak pernah mem-build. `build:` di bawah hanya untuk mencoba stack ini di
+# mesin pengembang (`docker compose build`).
 #
 # Satu berkas env untuk semuanya: `--env-file` mengisi ${...} di bawah (build
 # arg & password database), `env_file:` mengirim isinya ke dalam container
 # (rahasia runtime). Dua berkas terpisah akan menyimpan nilai yang sama dua
 # kali, dan salinan kedua itu yang akan menyimpang.
 #
-# Urutan naik: db sehat → migrate (sekali jalan: db/migrations + login role
-# app) sukses → app
-# sehat → caddy. Deploy yang membawa migration gagal BERHENTI di migrate: app
-# lama tetap jalan, app baru tidak pernah melihat skema setengah jadi.
+# Urutan naik: db sehat → migrate (gerbang: TOLAK kalau ada migration yang
+# belum diterapkan; kalau tidak, cuma login role app) sukses → app sehat →
+# caddy. Deploy yang membawa migration BERHENTI di migrate: app lama tetap
+# jalan, app baru tidak pernah melihat skema lama. Menerapkan migration adalah
+# langkah terpisah yang disengaja: `scripts/deploy.sh <sha> --apply-migrations`.
 #
 # Tidak ada Supabase lagi (docs/plans/remove-supabase.md). Backup:
 # scripts/backup.sh dari cron host.
@@ -32,12 +39,13 @@ services:
       timeout: 3s
       retries: 20
 
-  # Sekali jalan per deploy, sebagai PEMILIK database (bukan `app`): migration
-  # membuat tabel dan memberi grant, aplikasi hanya membaca-menulis. Lalu
+  # Sekali jalan per deploy, sebagai PEMILIK database (bukan `app`). GERBANG,
+  # bukan penerap (`--gate`, scripts/migrate.mjs): ada migration yang belum
+  # diterapkan → keluar 1, dan app baru tidak pernah naik. Kalau tidak, cuma
   # memberi role `app` password APP_DB_PASSWORD — setiap deploy, jadi volume
   # baru, volume lama, dan password yang diganti berakhir sama.
   migrate:
-    image: lp-app
+    image: ${APP_IMAGE:-lp-app}
     build:
       context: .
       args: &build-args
@@ -46,7 +54,8 @@ services:
         NEXT_PUBLIC_TAWK_PROPERTY_ID: ${NEXT_PUBLIC_TAWK_PROPERTY_ID:-}
         NEXT_PUBLIC_TAWK_WIDGET_ID: ${NEXT_PUBLIC_TAWK_WIDGET_ID:-}
         NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}
-    command: ["node", "scripts/migrate.mjs"]
+        NEXT_PUBLIC_FB_PIXEL_ID: ${NEXT_PUBLIC_FB_PIXEL_ID:-}
+    command: ["node", "scripts/migrate.mjs", "--gate"]
     environment:
       MIGRATE_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/lp
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?isi APP_DB_PASSWORD di .env.production}
@@ -56,7 +65,7 @@ services:
         condition: service_healthy
 
   app:
-    image: lp-app
+    image: ${APP_IMAGE:-lp-app}
     depends_on:
       migrate:
         condition: service_completed_successfully

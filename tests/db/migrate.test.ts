@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { migrate } from "../../scripts/migrate.mjs";
+import { gate, migrate } from "../../scripts/migrate.mjs";
 
 /**
  * scripts/migrate.mjs, the runner that replaced `supabase migration up`, on a
@@ -136,5 +136,65 @@ describe("statusOnly — the deploy gate", () => {
     // only counted files would wave it through.
     put("20260201000000_x.sql", "create table x (id int, extra text);");
     await expect(migrate(gateUrl, { dir: gateDir, statusOnly: true, ...quiet })).rejects.toThrow(/berubah/);
+  });
+});
+
+/**
+ * `gate()` is what the `migrate` service in docker-compose.yml runs on every
+ * deploy (`--gate`). Same refusal as above, plus the one thing every deploy
+ * needs from it — the `app` login — and only once nothing is pending. Applying
+ * stays a separate, deliberate step (scripts/deploy.sh --apply-migrations).
+ */
+describe("gate() — the server deploy gate", () => {
+  const GATE2_DB = `lp_gate2_test_${inject("runId")}`;
+  // The suite's own app password, so setting it again cannot lock other tests out.
+  const appPassword = decodeURIComponent(new URL(inject("appDbUrl")).password);
+  let gDir: string;
+  let gUrl: string;
+
+  beforeAll(async () => {
+    gDir = mkdtempSync(path.join(tmpdir(), "lp-gate2-"));
+    await admin.query(`drop database if exists ${GATE2_DB} with (force)`);
+    await admin.query(`create database ${GATE2_DB}`);
+    const u = new URL(inject("dbUrl"));
+    u.pathname = `/${GATE2_DB}`;
+    gUrl = u.toString();
+  });
+
+  afterAll(async () => {
+    await admin.query(`drop database if exists ${GATE2_DB} with (force)`);
+    rmSync(gDir, { recursive: true, force: true });
+  });
+
+  const put = (name: string, sql: string) => writeFileSync(path.join(gDir, name), sql);
+  // SCRAM salts every write, so this changes whenever the password is SET —
+  // even to the value it already had.
+  const appSecret = async () =>
+    (await admin.query("select rolpassword from pg_authid where rolname = 'app'")).rows[0].rolpassword;
+  async function gTables(): Promise<string[]> {
+    const c = new pg.Client({ connectionString: gUrl });
+    await c.connect();
+    const { rows } = await c.query("select tablename from pg_tables where schemaname='public' order by 1");
+    await c.end();
+    return rows.map((r) => r.tablename);
+  }
+
+  it("pending → names it, applies NOTHING, leaves the app login alone", async () => {
+    put("20260301000000_p.sql", "create table p (id int);");
+    const before = await appSecret();
+    expect(await gate(gUrl, { dir: gDir, appPassword, ...quiet })).toEqual(["20260301000000_p.sql"]);
+    expect(await gTables()).toEqual([]);
+    expect(await appSecret()).toBe(before);
+  });
+
+  it("current → open (empty), applies nothing, refreshes the app login", async () => {
+    await migrate(gUrl, { dir: gDir, ...quiet });
+    const before = await appSecret();
+    expect(await gate(gUrl, { dir: gDir, appPassword, ...quiet })).toEqual([]);
+    expect(await gTables()).toEqual(["p"]);
+    expect(await appSecret()).not.toBe(before);
+    const c = new pg.Client({ connectionString: inject("appDbUrl") });
+    await c.connect(); // still logs in with it
+    await c.end();
   });
 });

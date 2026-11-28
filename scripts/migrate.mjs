@@ -6,11 +6,16 @@
  *   node scripts/migrate.mjs                 # DATABASE_URL (or MIGRATE_DATABASE_URL)
  *   node scripts/migrate.mjs --status        # list, apply nothing, always exit 0
  *   node scripts/migrate.mjs --check         # same, but EXIT 1 if anything is pending
+ *   node scripts/migrate.mjs --gate          # --check, and if nothing is pending,
+ *                                            #   refresh the `app` login (below)
  *   node scripts/migrate.mjs --seed          # then db/seed.sql (dev only; idempotent)
  *
- * `--check` exists for scripts/redeploy.sh. Shipping code that expects a schema the
- * database has not got is a silent failure until the first request touches the
- * new column, so the deploy routine asks first and refuses.
+ * `--check` exists for scripts/redeploy.sh, `--gate` for the `migrate` service in
+ * docker-compose.yml. Shipping code that expects a schema the database has not
+ * got is a silent failure until the first request touches the new column, so
+ * the deploy asks first and REFUSES — it never applies on its own: a migration
+ * can drop a column. Applying is a separate, deliberate step
+ * (`scripts/deploy.sh <sha> --apply-migrations`).
  *
  * Runs as the database OWNER, not as `app`: migrations create and grant, the app
  * only reads and writes. Use MIGRATE_DATABASE_URL when DATABASE_URL is the app
@@ -116,8 +121,46 @@ export async function migrate(
   }
 }
 
+/**
+ * The deploy gate: refuse while anything is pending; otherwise apply nothing
+ * and only refresh the `app` login, which every deploy needs (a fresh volume, an
+ * existing one, and a rotated password all end the same way).
+ *
+ * @param {string} connectionString
+ * @param {{ dir?: string, log?: (m: string) => void, appPassword?: string | null }} [opts]
+ * @returns {Promise<string[]>} names PENDING — empty means the gate is open.
+ */
+export async function gate(connectionString, { dir = DIR, log = console.log, appPassword = null } = {}) {
+  const pending = await migrate(connectionString, { dir, log, statusOnly: true });
+  if (pending.length) return pending;
+  // Nothing pending, so this applies nothing: it is here for the password.
+  await migrate(connectionString, { dir, log, appPassword });
+  return [];
+}
+
 const isMain = import.meta.url === `file://${process.argv[1]}`;
-if (isMain) {
+if (isMain && process.argv.includes("--gate")) {
+  const url = process.env.MIGRATE_DATABASE_URL ?? process.env.DATABASE_URL;
+  if (!url) {
+    console.error("MIGRATE_DATABASE_URL atau DATABASE_URL harus diisi.");
+    process.exit(2);
+  }
+  gate(url, { appPassword: process.env.APP_DB_PASSWORD || null })
+    .then((pending) => {
+      if (pending.length) {
+        console.error(
+          `\n${pending.length} migration belum diterapkan — deploy DITOLAK, versi yang jalan tetap melayani.\n` +
+            `Tinjau dulu isinya, lalu terapkan dengan sengaja: scripts/deploy.sh <sha> --apply-migrations\n` +
+            `(atau jalankan workflow "ci" dengan apply_migrations dicentang).\n`,
+        );
+        process.exit(1);
+      }
+    })
+    .catch((e) => {
+      console.error(e instanceof Error ? e.message : e);
+      process.exit(1);
+    });
+} else if (isMain) {
   const url = process.env.MIGRATE_DATABASE_URL ?? process.env.DATABASE_URL;
   if (!url) {
     console.error("MIGRATE_DATABASE_URL atau DATABASE_URL harus diisi.");

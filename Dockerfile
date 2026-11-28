@@ -51,12 +51,14 @@ ARG NEXT_PUBLIC_GTM_ID=""
 ARG NEXT_PUBLIC_TAWK_PROPERTY_ID=""
 ARG NEXT_PUBLIC_TAWK_WIDGET_ID=""
 ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY=""
+ARG NEXT_PUBLIC_FB_PIXEL_ID=""
 
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
     NEXT_PUBLIC_GTM_ID=$NEXT_PUBLIC_GTM_ID \
     NEXT_PUBLIC_TAWK_PROPERTY_ID=$NEXT_PUBLIC_TAWK_PROPERTY_ID \
     NEXT_PUBLIC_TAWK_WIDGET_ID=$NEXT_PUBLIC_TAWK_WIDGET_ID \
     NEXT_PUBLIC_TURNSTILE_SITE_KEY=$NEXT_PUBLIC_TURNSTILE_SITE_KEY \
+    NEXT_PUBLIC_FB_PIXEL_ID=$NEXT_PUBLIC_FB_PIXEL_ID \
     NEXT_TELEMETRY_DISABLED=1
 
 RUN pnpm build
@@ -104,5 +106,10 @@ EXPOSE 3000
 # storefront lengkap beserta query-nya, dan itu mengukur database, bukan proses.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+# Dicap CI (.github/workflows/test.yml → image): commit mana yang ada di dalam.
+ARG GIT_SHA=""
+ENV GIT_SHA=$GIT_SHA
+LABEL org.opencontainers.image.source="https://github.com/mudiadamz/landing-pages"
 
 CMD ["node", "server.js"]

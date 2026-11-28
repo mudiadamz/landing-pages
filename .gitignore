@@ -51,3 +51,6 @@ next-env.d.ts
 # dihapus bersama project Supabase.
 /supabase/
 .deploy-state/
+
+# Deploy history on the server (scripts/deploy.sh)
+.deploy/
