@@ -45,31 +45,27 @@ jangan berhenti karena tree berisi perubahan yang bukan buatanmu.
   biarkan, atau sepakati fungsi mana yang dipegang masing-masing. Yang paling
   sering diperebutkan: file ini, `lib/actions/*.ts`, dan `package.json` +
   `pnpm-lock.yaml` (selalu berpasangan).
-- **Salin sebelum mengedit:** salin tiap file ke folder scratch sebelum edit
-  pertama. Untuk perbandingan sebelum/sesudah pakai `git show HEAD:<file> >
-  scratch`, **jangan `git stash`** — stash mencabut edit setiap sesi, bukan
-  cuma punyamu.
-- **Commit hanya milikmu, lewat `scripts/ship.sh`:**
-  - `scripts/ship.sh "pesan" <path>...` — file yang seluruh diff-nya milikmu.
-  - `scripts/ship.sh "pesan" --patch <file>` — hunk-mu di file yang juga diedit
-    sesi lain: patch dari `HEAD` ke salinan file-mu, yang disimpan sesaat sesudah
-    edit terakhirmu.
-  - Keduanya di-stage ke index **privat** yang dibangun dari `HEAD`. Index
-    bersama juga dipakai semua sesi — yang di-stage satu sesi ikut commit
-    berikutnya, siapa pun yang membuatnya. Jadi **jangan tinggalkan apa pun
-    ter-stage**, dan jangan `git add -A` / `git add .` / `git commit -a`.
-  - `ship.sh` memegang kunci (ship kedua menunggu), tapi yang **di-build adalah
-    working tree** — termasuk edit setengah jadi sesi lain, dan daftarnya
+- **Jangan `git stash`** — stash mencabut edit setiap sesi, bukan cuma punyamu.
+  Untuk perbandingan sebelum/sesudah: `git show HEAD:<file> > scratch`.
+- **Commit hanya milikmu: `scripts/ship.sh "pesan" <path>...`**, di mesin mana
+  pun (Mac juga). Ia meng-commit **persis path yang disebut** (`git commit
+  --only`), jadi edit sesi lain tidak ikut, ter-stage atau tidak.
+  - **File yang juga berisi edit sesi lain: jangan di-commit sendirian** —
+    sepakati dulu (satu sesi meng-commit keduanya, atau tunggu dia selesai).
+    `ship.sh` meng-commit isi file itu seutuhnya.
+  - Index dipakai bersama — yang di-stage satu sesi ikut commit berikutnya
+    siapa pun yang membuatnya. Jadi **jangan tinggalkan apa pun ter-stage**, dan
+    jangan `git add -A` / `git add .` / `git commit -a`.
+  - `ship.sh` memegang kunci (ship kedua menunggu). Di server, yang **di-build
+    adalah working tree** — termasuk edit setengah jadi sesi lain, dan daftarnya
     dicetak. Build gagal di file orang lain → kabari dia, jangan "perbaiki"
     filenya.
-  - Tanpa `ship.sh` (mesin tanpa systemd, mis. Mac): `git commit -- <path>...`.
-    Hook-nya menaikkan versi tanpa menyeret isi `package.json` yang lain.
 - **Migration:** `pnpm db:check` dulu, dan terapkan hanya kalau setiap file
   yang "belum" adalah milikmu. Migration sesi lain yang masih ditulis, sekali
   diterapkan, checksum-nya terkunci — tidak bisa diedit lagi.
 - **Tes & build:** `pnpm test` dan `pnpm test:db` aman berbarengan (tiap run
   `test:db` punya database `lp_test_<pid>` sendiri). `pnpm build` hanya lewat
-  `ship.sh` — dua build menulis `.next` yang sama; cek tipe pakai
+  `ship.sh`/`redeploy.sh` — dua build menulis `.next` yang sama; cek tipe pakai
   `pnpm exec tsc --noEmit`. `pnpm dev` satu per checkout (Next tidak menolak
   yang kedua; keduanya menulis `.next/dev`) — kalau sudah ada yang jalan, pakai
   itu.
@@ -164,7 +160,8 @@ jangan berhenti karena tree berisi perubahan yang bukan buatanmu.
     `ssh.mbahgpt.com` → `ssh://localhost:22`. **Catch-all 404 wajib terakhir** —
     cloudflared mencocokkan rule berurutan.
   - Aplikasinya **systemd**, bukan container: `landing-pages.service`. Itu yang
-    di-restart `scripts/redeploy.sh`, dan itu sebabnya `scripts/ship.sh` bekerja.
+    di-restart `scripts/redeploy.sh`. `scripts/ship.sh` hanya men-deploy di
+    mesin yang punya service ini; di mesin lain ia cuma commit + push.
   - **Databasenya lokal** di `127.0.0.1:54329` (container postgres `lp-dev-db-1`).
     `.env.development.local` menunjuk ke sana, jadi **DATABASE ITU PRODUKSI** —
     `pnpm db:migrate` dan tiap query di sesi dev mengenai data pengguna sungguhan.
@@ -178,13 +175,22 @@ jangan berhenti karena tree berisi perubahan yang bukan buatanmu.
   - Backup: `scripts/backup.sh` dari cron; latihan restore: `scripts/restore-drill.sh`.
   - `NEXT_PUBLIC_*` disulih saat **build** — ganti nilainya berarti build ulang,
     bukan restart.
-- **Selesai mengubah kode → jalankan rutin `scripts/ship.sh "pesan" <path>...`**
-  (sejak 2026-09-22, permintaan Adam): (0) **tolak kalau database tertinggal dari
-  `db/migrations`**, (1) naikkan versi, (2) rebuild + restart, (3)
-  commit **file yang disebut** + push — tanpa diminta lagi tiap selesai. Sejak
-  2026-11-28 ia tidak lagi `git add -A`; lihat "Beberapa sesi sekaligus".
-  - **Gerbang migration** (`pnpm db:check` → `scripts/migrate.mjs --check`)
-    jalan PALING AWAL, sebelum kode baru mulai melayani. Ada karena 2026-09-23
+- **Selesai mengubah kode → jalankan `scripts/ship.sh "pesan" <path>...`**
+  (sejak 2026-09-22, permintaan Adam) — tanpa diminta lagi tiap selesai:
+  - **Di server** (mesin dengan `landing-pages.service`): `scripts/redeploy.sh`
+    dulu — (0) gerbang migration, (1) rebuild/restart seperlunya, (2) cek
+    `localhost:3000` menjawab 200. Gagal di sini = tidak ada commit. Lalu (3)
+    commit file yang disebut, (4) push.
+  - **Di mesin lain** (Mac): hanya commit + push. Produksi baru berubah setelah
+    di server dijalankan **`scripts/redeploy.sh --pull`** (`git pull --ff-only`,
+    lalu langkah 0–2).
+  - **Tidak ada nomor versi lagi** (2026-11-28, permintaan Adam). Dulu tiap
+    commit menaikkan `version` di `package.json` lewat hook git, padahal tidak
+    ada yang membacanya — dan hook itulah yang membuat commit sebagian
+    menyisakan `package.json` ter-stage. Build dikenali dari hash commit-nya.
+    `version` dibiarkan di 0.1.54; jangan pasang hook lagi.
+  - **Gerbang migration** (`pnpm db:check` → `scripts/migrate.mjs --check`, di
+    `redeploy.sh`) jalan sebelum kode baru mulai melayani. Ada karena 2026-09-23
     sebuah fase ter-ship padahal migration-nya belum pernah diterapkan di sini:
     produksi menjalankan kode baru di atas skema lama selama tujuh jam **tanpa
     satu error pun** — gagalnya baru muncul sebagai 500 di request pertama yang
@@ -194,19 +200,20 @@ jangan berhenti karena tree berisi perubahan yang bukan buatanmu.
     migration adalah skrip deploy yang diam-diam menjalankan statement
     destruktif di produksi karena ada file baru muncul.
   - `SKIP_MIGRATE_CHECK=1` untuk menembusnya — gerbang yang tidak bisa dilewati
-    saat darurat akan dihapus orang, bukan dipakai. Ketiganya sudah otomatis:
-  versi dinaikkan oleh hook `.githooks/pre-commit`; rebuild/restart oleh
-  `scripts/redeploy.sh` (REBUILD/RESTART/NOOP sesuai yang berubah); push ke
-  `origin` (allow rule `Bash(git push:*)` di `~/.claude/settings.json`) dengan
-  retry. Push butuh kredensial GitHub (gh auth / PAT / SSH) yang harus disiapkan
-  sekali di mesin ini. Aturan lama "push hanya kalau diminta" **diganti** oleh
-  rutin ini.
-- **Author commit selalu Adam, bukan Claude.** Commit pakai
-  `git -c user.email=mudi.adamz@gmail.com -c user.name=mudiadamz` (Vercel dulu
-  menolak email lain — lihat memory), dan **tanpa trailer `Co-Authored-By:
-  Claude…`**. Ditegakkan di `~/.claude/settings.json` lewat
-  `attribution.commit: ""` dan `attribution.pr: ""`, jadi berlaku di semua repo,
-  bukan cuma yang ini.
+    saat darurat akan dihapus orang, bukan dipakai.
+  - Push ke `origin` (allow rule `Bash(git push:*)` di `~/.claude/settings.json`)
+    dengan retry. Butuh kredensial GitHub (gh auth / PAT / SSH) yang disiapkan
+    sekali per mesin. Aturan lama "push hanya kalau diminta" **diganti** oleh
+    rutin ini.
+- **Author commit selalu Adam, bukan Claude.** Identitasnya ada di config git
+  **repo ini**, diisi Adam **sekali per mesin**: `git config user.name
+  mudiadamz` + `git config user.email <emailnya>`. `ship.sh` menolak commit
+  kalau itu belum ada. Alamatnya sengaja **tidak ditulis di file mana pun di
+  repo**: hook privasi di sesi Claude memblokir setiap perintah shell yang
+  menyebut file berisi alamat itu — `ship.sh` yang memuatnya jadi tidak bisa
+  dijalankan sama sekali. **Tanpa trailer `Co-Authored-By: Claude…`**:
+  ditegakkan di `~/.claude/settings.json` lewat `attribution.commit: ""` dan
+  `attribution.pr: ""`, jadi berlaku di semua repo, bukan cuma yang ini.
 
 ## Auth & roles
 

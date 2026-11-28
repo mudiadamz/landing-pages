@@ -71,7 +71,7 @@ describe("migrate.mjs", () => {
 });
 
 /**
- * `statusOnly` is what scripts/ship.sh gates on (`pnpm db:check`).
+ * `statusOnly` is what scripts/redeploy.sh gates on (`pnpm db:check`).
  *
  * The gate exists because on 2026-09-23 a phase shipped whose migration had
  * never been applied here, and production ran new code against an old schema
@@ -81,7 +81,7 @@ describe("migrate.mjs", () => {
  * a gate that applied the migration while checking would be the thing it was
  * built to prevent.
  */
-describe("statusOnly — the ship.sh gate", () => {
+describe("statusOnly — the deploy gate", () => {
   let gateDir: string;
   let gateUrl: string;
 

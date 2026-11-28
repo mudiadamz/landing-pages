@@ -267,8 +267,9 @@ docs/                   catatan panjang (arsitektur, multi-domain, analytics, re
   ada deploy baru. `lib/actions/sites.ts` sudah benar; call site `updateTag` lain
   (categories, hero, content, tracking, popup) belum diverifikasi.
 - Input file di panel **wajib** pakai `FileUploadCard`.
-- Commit pakai email `mudi.adamz@gmail.com`, tanpa trailer `Co-Authored-By:
-  Claude…` — riwayat repo ini atas nama Adam.
+- Commit atas nama Adam (identitas dari config git repo — CLAUDE.md → "Author
+  commit"), tanpa trailer `Co-Authored-By: Claude…`. Kirim lewat
+  `scripts/ship.sh "pesan" <path>...`.
 
 Panduan arsitektur lengkap untuk agent AI ada di [`CLAUDE.md`](../CLAUDE.md), dan
 khusus area panel di [`app/panel/CLAUDE.md`](../app/panel/CLAUDE.md).

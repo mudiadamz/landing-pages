@@ -8,7 +8,7 @@
  *   node scripts/migrate.mjs --check         # same, but EXIT 1 if anything is pending
  *   node scripts/migrate.mjs --seed          # then db/seed.sql (dev only; idempotent)
  *
- * `--check` exists for scripts/ship.sh. Shipping code that expects a schema the
+ * `--check` exists for scripts/redeploy.sh. Shipping code that expects a schema the
  * database has not got is a silent failure until the first request touches the
  * new column, so the deploy routine asks first and refuses.
  *

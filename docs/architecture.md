@@ -237,11 +237,12 @@ melihat layar, **katakan belum diverifikasi**; jangan mengklaimnya.
 
 - Bahasa UI **Indonesia** (`<html lang="id">`, locale `id_ID`).
 - Caching: `unstable_cache` + invalidasi per tag (lihat I2, I3).
-- Commit pakai email `mudi.adamz@gmail.com`, dan **tanpa trailer
-  `Co-Authored-By: Claude…`** — riwayat repo ini atas nama Adam. Alasan lamanya
-  (deploy Vercel gagal kalau author-nya lain) sudah gugur bersama Vercel; yang
-  tersisa alasan kepemilikan.
-- `git push` **boleh** (allow rule global sejak 2026-09-19), tapi hanya kalau
-  diminta — selesai ≠ siap terbit.
+- Commit atas nama Adam — identitasnya dari config git repo (CLAUDE.md →
+  "Author commit"), tidak ditulis di file — dan **tanpa trailer
+  `Co-Authored-By: Claude…`**. Alasan lamanya (deploy Vercel gagal kalau
+  author-nya lain) sudah gugur bersama Vercel; yang tersisa alasan kepemilikan.
+- Commit + push lewat `scripts/ship.sh "pesan" <path>...`, tanpa diminta lagi
+  tiap selesai (CLAUDE.md → "Selesai mengubah kode"). Aturan lama "push hanya
+  kalau diminta" sudah diganti rutin itu.
 - Env var: sumber tunggalnya [`.env.example`](../.env.example). Jangan menyalin
   daftarnya ke dokumen lain — salinan itu pasti akan menyimpang.

@@ -43,18 +43,25 @@ change (`docs/`, `tests/`, `*.md`) is correctly a NOOP.
 ## Flags
 
 ```bash
+scripts/redeploy.sh --pull    # git pull --ff-only first: deploy what was pushed
+                              #   from elsewhere (ship.sh on the Mac only pushes)
 scripts/redeploy.sh --check   # print the decision, change nothing (dry run)
 scripts/redeploy.sh --force   # force a full rebuild + restart
 scripts/redeploy.sh --seed    # mark current tree/env as already-deployed
                               #   (run once after a manual `pnpm build`)
 ```
 
-Overrides: `SERVICE=` (default `landing-pages`), `APP_DIR=` (default the repo).
+Overrides: `SERVICE=` (default `landing-pages`), `APP_DIR=` (default the repo),
+`SKIP_MIGRATE_CHECK=1` (emergency only — see below).
+
+On a machine without the `landing-pages` service (the Mac) it refuses with exit
+2: production is deployed on the server, nowhere else.
 
 ## After it runs
 
-It waits for `http://localhost:3000` to answer `200` and prints the code. To
-confirm the public site end-to-end:
+It waits for `http://localhost:3000` to answer `200` — every run, NOOP
+included — and **exits 1 if it doesn't**. `scripts/ship.sh` relies on that to
+never commit a broken build. To confirm the public site end-to-end:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://mbahgpt.com
@@ -70,8 +77,11 @@ curl -s -o /dev/null -w '%{http_code}\n' https://mbahgpt.com
 - **Runtime env lives in `.env.local`** (loaded in every mode). `next build`
   does **not** read `.env.development.local` — that one is only for
   `pnpm db:migrate`.
-- **Migrations are not part of redeploy.** If you added a migration, run
-  `pnpm db:migrate` (and `pnpm test:db`) first, then redeploy.
+- **Redeploy refuses while the database is behind `db/migrations`** (`pnpm
+  db:check`), but never applies migrations itself — a migration can drop a
+  column. If you added one, run `pnpm db:migrate` (and `pnpm test:db`) first,
+  then redeploy. A pending file that isn't yours is another session's work in
+  progress: ask it before applying.
 
 ## Service management
 
