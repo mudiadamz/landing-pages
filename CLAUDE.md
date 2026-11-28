@@ -30,10 +30,23 @@ Ringkasan yang paling sering dilanggar:
 
 ## Beberapa sesi sekaligus
 
-Beberapa sesi AI bekerja di folder ini **bersamaan**: satu checkout, di `main`,
-tanpa branch atau worktree. Memang begitu maksudnya (permintaan Adam,
-2026-11-28). Kerjakan berdampingan — jangan menunggu sesi lain selesai, dan
-jangan berhenti karena tree berisi perubahan yang bukan buatanmu.
+Beberapa sesi AI bekerja di folder ini **bersamaan**: satu checkout, di **`v2`**,
+tanpa worktree. Memang begitu maksudnya (permintaan Adam, 2026-11-28). Kerjakan
+berdampingan — jangan menunggu sesi lain selesai, dan jangan berhenti karena
+tree berisi perubahan yang bukan buatanmu.
+
+**Dua branch, sejak 2026-11-29 (permintaan Adam):**
+- **`v2`** — semua pekerjaan sejak Agustus dan yang baru: Postgres sendiri,
+  auth & storage sendiri, multi-business, deploy server Linux. Kerja di sini.
+- **`main`** — dikembalikan ke kode produksi Vercel terakhir (`a146765`,
+  2026-08-18) lewat satu commit pemulih (`849723e`), bukan force-push. Kode itu
+  membaca **Supabase**, yang datanya berhenti di ~2026-09-22. **Jangan commit
+  ke `main` dan jangan `git switch main` di checkout ini**: hampir semua file
+  akan berganti ke versi Agustus di depan sesi lain. Hosting & data untuk
+  `main` belum diputuskan.
+- Produksi di WSL masih menjalankan kode `v2`. Checkout di sana harus
+  `git switch v2` **sebelum** `git pull`/`redeploy.sh --pull` berikutnya —
+  kalau tidak, ia menarik kode Agustus dan membangunnya di atas Postgres.
 
 - **Mulai:** `git pull --ff-only`, lihat siapa lagi yang bekerja (Claude Code:
   `ListAgents`), lalu `git status`. File dengan edit yang belum di-commit adalah
