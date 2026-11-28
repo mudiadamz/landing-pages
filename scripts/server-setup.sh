@@ -40,7 +40,10 @@ if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>
   apt-get install -y -q docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   systemctl enable --now docker
 fi
-command -v git >/dev/null 2>&1 || apt-get install -y -q git
+for pkg in git cron; do
+  command -v "${pkg/cron/crontab}" >/dev/null 2>&1 || { apt-get update -q && apt-get install -y -q "$pkg"; }
+done
+getent group docker >/dev/null || groupadd docker
 
 # 2. The user CI deploys as
 if ! id "$DEPLOY_USER" >/dev/null 2>&1; then

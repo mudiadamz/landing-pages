@@ -85,7 +85,8 @@ jangan berhenti karena tree berisi perubahan yang bukan buatanmu.
 | Template blog (URL ala Blogger) + impor Blogger | [`docs/blog.md`](docs/blog.md) |
 | Domain pelanggan sendiri (root & subdomain, verifikasi TXT, sertifikat) | [`docs/runbooks/custom-domains.md`](docs/runbooks/custom-domains.md) |
 | Setup, script, env | [`docs/technical.md`](docs/technical.md), [`.env.example`](.env.example) |
-| Deploy (Cloudflare Tunnel + systemd — lihat "Konvensi penting") | `/etc/cloudflared/config.yml`, `scripts/redeploy.sh`. `Dockerfile`/`docker-compose.yml`/`Caddyfile` = jalur lama, tidak dipakai |
+| Deploy SEKARANG (Cloudflare Tunnel + systemd — lihat "Konvensi penting") | `/etc/cloudflared/config.yml`, `scripts/redeploy.sh` |
+| Deploy SESUDAH pindah: server Linux + CI (image GHCR, `scripts/deploy.sh`, Docker + Caddy) | [`docs/plans/linux-server-deploy.md`](docs/plans/linux-server-deploy.md) (status) + [`docs/runbooks/linux-server.md`](docs/runbooks/linux-server.md) (langkah) |
 | Terminal browser untuk mesin produksi | `~/work/web-ssh` → `https://term.mbahgpt.com` |
 | Pitch produk (non-teknis) | [`README.md`](README.md) |
 | Menjalankan & menguji di mesin lokal | skill [`run-local`](.claude/skills/run-local/SKILL.md) |
@@ -147,7 +148,9 @@ jangan berhenti karena tree berisi perubahan yang bukan buatanmu.
     setiap kolom yang disebut kode memang ada.
 - Server Actions semua di `lib/actions/*.ts`.
 - Kontak support hardcode di `lib/constants.ts` (`SUPPORT_CONTACT`).
-- **Deploy — YANG SEBENARNYA JALAN (diperiksa 2026-09-23).** Produksi
+- **Deploy — YANG SEBENARNYA JALAN (diperiksa 2026-09-23).** *Sedang pindah ke
+  server Linux biasa dengan deploy dari CI (`docs/plans/linux-server-deploy.md`);
+  sampai cutover di sana ✅, yang di bawah ini masih yang berlaku.* Produksi
   `mbahgpt.com` dilayani dari **mesin ini** (WSL2, `DESKTOP-1SAP3QS`) lewat
   **Cloudflare Tunnel**, bukan Docker dan bukan Caddy:
 
@@ -167,8 +170,8 @@ jangan berhenti karena tree berisi perubahan yang bukan buatanmu.
     `pnpm db:migrate` dan tiap query di sesi dev mengenai data pengguna sungguhan.
     Perlakukan begitu.
   - `caddy.service` **inactive**. `Caddyfile` + `docker-compose.yml` di repo
-    adalah jalur deploy lama (masih menunjuk service `app:3000`); jangan diikuti
-    tanpa memastikan dulu, dan jangan dihapus tanpa keputusan sadar.
+    **bukan** yang melayani mesin ini — keduanya jalur server Linux yang dituju
+    (rencana di atas), jangan dijalankan di sini.
   - Konsekuensi TLS: sertifikat diurus Cloudflare, **bukan** on-demand TLS Caddy.
     `/api/tls-check` masih ada dan masih menjawab dari `lp_sites`, tapi di
     topologi ini tidak ada yang memanggilnya.
