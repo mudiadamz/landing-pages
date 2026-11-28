@@ -38,12 +38,14 @@ tree berisi perubahan yang bukan buatanmu.
 **Dua branch, sejak 2026-11-29 (permintaan Adam):**
 - **`v2`** — semua pekerjaan sejak Agustus dan yang baru: Postgres sendiri,
   auth & storage sendiri, multi-business, deploy server Linux. Kerja di sini.
-- **`main`** — dikembalikan ke kode produksi Vercel terakhir (`a146765`,
-  2026-08-18) lewat satu commit pemulih (`849723e`), bukan force-push. Kode itu
-  membaca **Supabase**, yang datanya berhenti di ~2026-09-22. **Jangan commit
-  ke `main` dan jangan `git switch main` di checkout ini**: hampir semua file
-  akan berganti ke versi Agustus di depan sesi lain. Hosting & data untuk
-  `main` belum diputuskan.
+- **`main`** — produksi di **Vercel + Supabase** (project `admuiux-sg`). Isinya
+  kode era-Supabase terakhir, `01e0fcf` (2026-09-21), lewat commit pemulih
+  `1b11420` — bukan force-push. Sempat `a146765` (18 Agustus), tapi skema
+  Supabase sudah 2026-09-03 (`lp_profiles.role` dihapus) sehingga kode Agustus
+  tidak mengenali admin dan pendaftaran baru gagal. Migration `20260919*`
+  diterapkan ke Supabase 2026-11-29; `20260921` (hapus tabel poker) sengaja
+  tidak. **Jangan commit ke `main` dan jangan `git switch main` di checkout
+  ini**: hampir semua file akan berganti di depan sesi lain.
 - Produksi di WSL masih menjalankan kode `v2`. Checkout di sana harus
   `git switch v2` **sebelum** `git pull`/`redeploy.sh --pull` berikutnya —
   kalau tidak, ia menarik kode Agustus dan membangunnya di atas Postgres.
