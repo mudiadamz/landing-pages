@@ -24,3 +24,22 @@ export function sidebarCookie(collapsed: boolean): string {
   const value = collapsed ? COLLAPSED : "open";
   return `${PANEL_SIDEBAR_COOKIE}=${value}; path=/; max-age=${PANEL_SIDEBAR_MAX_AGE}; samesite=lax`;
 }
+
+/**
+ * Which menu groups are folded. Same reasoning as above: a cookie, so the
+ * layout renders the folded groups folded in the first paint instead of
+ * opening every group and snapping some shut after hydration.
+ *
+ * Value: group ids joined by "." (ids are [a-z] only, so no escaping).
+ */
+export const PANEL_GROUPS_COOKIE = "panel_groups";
+
+export function parseFoldedGroups(value: string | null | undefined): string[] {
+  if (!value) return [];
+  return value.split(".").filter((g) => /^[a-z]{1,24}$/.test(g)).slice(0, 20);
+}
+
+export function foldedGroupsCookie(folded: readonly string[]): string {
+  const value = [...new Set(folded)].filter((g) => /^[a-z]{1,24}$/.test(g)).join(".");
+  return `${PANEL_GROUPS_COOKIE}=${value}; path=/; max-age=${PANEL_SIDEBAR_MAX_AGE}; samesite=lax`;
+}

@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { SiteLogo } from "@/components/site-logo";
 import { BrandMark } from "@/components/brand-mark";
 import { usePanelChrome } from "@/components/panel-chrome";
+import { PanelNavSearch, type NavSearchHandle, type NavSearchItem } from "@/components/panel-nav-search";
+import { foldedGroupsCookie } from "@/lib/panel-chrome";
 import type { SiteBrand } from "@/lib/site-brand";
 import type { FeatureKey } from "@/lib/features";
 import { useT } from "@/lib/i18n/client";
@@ -23,6 +26,8 @@ type Props = {
    * It said ADM.UIUX everywhere, which on a niche storefront is a stranger's brand.
    */
   brand: SiteBrand;
+  /** From the folded-groups cookie, read server-side so the first paint is right. */
+  foldedGroups?: string[];
 };
 
 type NavItem = {
@@ -39,89 +44,132 @@ type NavItem = {
   exact?: boolean;
   /** Opens a popup instead of navigating. */
   action?: "assets";
+  /**
+   * Words people search with that the label doesn't contain — both languages,
+   * since the label is in one. See lib/panel-nav-search.ts.
+   */
+  keywords?: readonly string[];
+};
+
+type NavGroup = {
+  /** Stable, [a-z] only: it is what the folded-groups cookie stores. */
+  id: string;
+  labelKey: MessageKey;
+  items: NavItem[];
 };
 
 /**
- * Six small groups by what you came to do, rather than two plus a bin.
+ * Eight small groups by what you came to do.
  *
- * "Lainnya" used to hold eleven unrelated things — inbox next to Roles next to
- * Custom JS — which is the shape a nav takes when items are appended as they're
- * built. Anything past about five entries in one list stops being scanned and
- * starts being searched, and an admin here has every one of them.
- *
- * Assets is a real entry now instead of a special case rendered outside the
- * loop, and /panel itself finally appears: it was reachable only by clicking the
- * logo, which is not a thing most people try.
+ * "Situs" used to hold nine things — domain next to hiring next to social links —
+ * and "Sistem" six; past about five rows a list stops being scanned and starts
+ * being searched. Now the store's own setup (domain, identity, categories) is
+ * apart from what is written on it (Konten), and measurement (analytics,
+ * tracking, scripts) is apart from the panel's own plumbing (Sistem). Every
+ * group can be folded, and the search above the menu reaches everything anyway.
  */
-const navGroups: { labelKey: MessageKey; items: NavItem[] }[] = [
+const navGroups: NavGroup[] = [
   {
+    id: "main",
     labelKey: "panel.navGroupMain",
     items: [
-      { href: "/panel", labelKey: "panel.navDashboard", icon: HomeIcon, everyone: true, exact: true },
-      { href: "/panel/purchases", labelKey: "panel.navPurchases", icon: ReceiptIcon, everyone: true },
-      { href: "/panel/favorites", labelKey: "panel.navFavorites", icon: HeartIcon, everyone: true },
+      { href: "/panel", labelKey: "panel.navDashboard", icon: HomeIcon, everyone: true, exact: true, keywords: ["beranda", "home", "ringkasan", "overview"] },
+      { href: "/panel/purchases", labelKey: "panel.navPurchases", icon: ReceiptIcon, everyone: true, keywords: ["order", "pesanan", "beli", "invoice", "download", "unduh"] },
+      { href: "/panel/favorites", labelKey: "panel.navFavorites", icon: HeartIcon, everyone: true, keywords: ["suka", "like", "wishlist", "simpan"] },
     ],
   },
   {
     // Everything you touch to sell something, in the order you touch it.
+    id: "selling",
     labelKey: "panel.navGroupSelling",
     items: [
-      { href: "/panel/products", labelKey: "panel.navProducts", icon: LayoutIcon, sellerOnly: true },
-      { href: "#assets", labelKey: "panel.navAssets", icon: ImageIcon, sellerOnly: true, action: "assets" },
-      { href: "/panel/sales", labelKey: "panel.navSales", icon: ChartIcon, feature: "stats", publisherToo: true },
+      { href: "/panel/products", labelKey: "panel.navProducts", icon: LayoutIcon, sellerOnly: true, keywords: ["product", "katalog", "ebook", "template", "landing page", "upload", "jual"] },
+      { href: "#assets", labelKey: "panel.navAssets", icon: ImageIcon, sellerOnly: true, action: "assets", keywords: ["aset", "gambar", "image", "foto", "media", "file"] },
+      { href: "/panel/sales", labelKey: "panel.navSales", icon: ChartIcon, feature: "stats", publisherToo: true, keywords: ["omzet", "revenue", "pendapatan", "laporan", "transaksi", "duitku", "order"] },
     ],
   },
   {
+    id: "people",
     labelKey: "panel.navGroupUsers",
     items: [
-      { href: "/panel/users", labelKey: "panel.navUsers", icon: UsersIcon, feature: "users" },
+      { href: "/panel/users", labelKey: "panel.navUsers", icon: UsersIcon, feature: "users", keywords: ["pengguna", "member", "akun", "customer", "pelanggan", "publisher", "ban"] },
       // Beside Users on purpose: a plan is a property of a user, and the two
       // screens are opened in the same breath — "who is on what, and what does
       // what cost".
-      { href: "/panel/plans", labelKey: "panel.navPlans", icon: BadgeIcon, adminOnly: true },
-      { href: "/panel/roles", labelKey: "panel.navRoles", icon: ShieldIcon, adminOnly: true },
+      { href: "/panel/plans", labelKey: "panel.navPlans", icon: BadgeIcon, adminOnly: true, keywords: ["plan", "langganan", "subscription", "tier", "pricing", "pro"] },
+      { href: "/panel/roles", labelKey: "panel.navRoles", icon: ShieldIcon, adminOnly: true, keywords: ["peran", "izin", "permission", "akses", "hak", "delegasi", "fitur"] },
     ],
   },
   {
+    id: "messages",
     labelKey: "panel.navGroupMessages",
     items: [
-      { href: "/panel/contacts", labelKey: "panel.navContacts", icon: MailIcon, feature: "contacts" },
-      { href: "/panel/inbox", labelKey: "panel.navInbox", icon: InboxIcon, feature: "inbox" },
+      { href: "/panel/contacts", labelKey: "panel.navContacts", icon: MailIcon, feature: "contacts", keywords: ["contact", "formulir", "form", "lead"] },
+      { href: "/panel/inbox", labelKey: "panel.navInbox", icon: InboxIcon, feature: "inbox", keywords: ["inbox", "email", "surat", "resend"] },
     ],
   },
   {
-    labelKey: "panel.navGroupSite",
+    // The storefront itself: where it lives, what it is called, how it is sorted.
+    id: "store",
+    labelKey: "panel.navGroupStore",
     items: [
-      { href: "/panel/sites", labelKey: "panel.navDomains", icon: GlobeIcon, adminOnly: true },
+      { href: "/panel/sites", labelKey: "panel.navDomains", icon: GlobeIcon, adminOnly: true, keywords: ["dns", "host", "hostname", "subdomain", "ssl", "url", "situs", "storefront"] },
       // Directly after Domain: same object, opposite half. Domain is the plumbing
       // (hostname, DNS, on/off), this is the content (name, logo, template, niche).
-      { href: "/panel/branding", labelKey: "panel.navBranding", icon: BadgeIcon, adminOnly: true },
-      { href: "/panel/categories", labelKey: "panel.navCategories", icon: TagIcon, feature: "categories" },
-      { href: "/panel/hero", labelKey: "panel.navHero", icon: HeroIcon, feature: "hero" },
-      { href: "/panel/content", labelKey: "panel.navContent", icon: DocIcon, feature: "content" },
-      // Beside Konten situs: same job, different surface — that one is homepage
-      // copy, this one is the three pages with fixed URLs.
-      { href: "/panel/legal", labelKey: "panel.navLegal", icon: DocIcon, feature: "legal" },
-      { href: "/panel/hiring", labelKey: "panel.navHiring", icon: BadgeIcon, feature: "hiring" },
-      // Other places the owner exists, not other storefronts this app serves —
-      // those are "Domain" above.
-      { href: "/panel/pages", labelKey: "panel.navPages", icon: PageIcon, adminOnly: true },
-      { href: "/panel/links", labelKey: "panel.navLinks", icon: ChainIcon, adminOnly: true },
+      { href: "/panel/branding", labelKey: "panel.navBranding", icon: BadgeIcon, adminOnly: true, keywords: ["logo", "nama toko", "favicon", "brand", "template", "tema", "palet", "warna", "niche"] },
+      { href: "/panel/categories", labelKey: "panel.navCategories", icon: TagIcon, feature: "categories", keywords: ["category", "tag", "jenis"] },
     ],
   },
   {
-    // Measurement and plumbing — rarely opened, so it sits last.
+    // What is written on the storefront, from its front page outwards.
+    id: "content",
+    labelKey: "panel.navGroupContent",
+    items: [
+      { href: "/panel/hero", labelKey: "panel.navHero", icon: HeroIcon, feature: "hero", keywords: ["banner", "header", "judul", "headline", "beranda"] },
+      { href: "/panel/content", labelKey: "panel.navContent", icon: DocIcon, feature: "content", keywords: ["homepage", "teks", "copy", "faq"] },
+      { href: "/panel/pages", labelKey: "panel.navPages", icon: PageIcon, adminOnly: true, keywords: ["page", "artikel", "blog"] },
+      // Beside Halaman: same job, different surface — those slugs are yours, these
+      // three pages have fixed URLs.
+      { href: "/panel/legal", labelKey: "panel.navLegal", icon: DocIcon, feature: "legal", keywords: ["privacy", "privasi", "terms", "syarat", "ketentuan", "refund", "kebijakan"] },
+      { href: "/panel/links", labelKey: "panel.navLinks", icon: ChainIcon, adminOnly: true, keywords: ["social", "instagram", "whatsapp", "tiktok", "tautan"] },
+      { href: "/panel/popup", labelKey: "panel.navPopup", icon: PopupIcon, adminOnly: true, keywords: ["promo", "pengumuman", "modal", "banner"] },
+      { href: "/panel/hiring", labelKey: "panel.navHiring", icon: BadgeIcon, feature: "hiring", keywords: ["lowongan", "karir", "career", "job", "rekrut", "cv"] },
+    ],
+  },
+  {
+    id: "data",
+    labelKey: "panel.navGroupData",
+    items: [
+      { href: "/panel/analytics", labelKey: "panel.navAnalytics", icon: PulseIcon, adminOnly: true, keywords: ["statistik", "pengunjung", "visitor", "traffic", "grafik"] },
+      { href: "/panel/tracking", labelKey: "panel.navTracking", icon: TargetIcon, adminOnly: true, keywords: ["gtm", "pixel", "meta", "facebook", "ga4", "google analytics", "tawk", "live chat"] },
+      { href: "/panel/custom-js", labelKey: "panel.navCustomJs", icon: CodeIcon, feature: "custom-js", keywords: ["script", "kode", "javascript", "code", "snippet"] },
+    ],
+  },
+  {
+    // The panel's own plumbing — rarely opened, so it sits last.
+    id: "system",
     labelKey: "panel.navGroupSystem",
     items: [
-      { href: "/panel/appearance", labelKey: "panel.navAppearance", icon: PaletteIcon, adminOnly: true },
-      { href: "/panel/analytics", labelKey: "panel.navAnalytics", icon: PulseIcon, adminOnly: true },
-      { href: "/panel/tracking", labelKey: "panel.navTracking", icon: TargetIcon, adminOnly: true },
-      { href: "/panel/custom-js", labelKey: "panel.navCustomJs", icon: CodeIcon, feature: "custom-js" },
-      { href: "/panel/popup", labelKey: "panel.navPopup", icon: PopupIcon, adminOnly: true },
-      { href: "/panel/storage", labelKey: "panel.navStorage", icon: DatabaseIcon, adminOnly: true },
+      { href: "/panel/appearance", labelKey: "panel.navAppearance", icon: PaletteIcon, adminOnly: true, keywords: ["warna", "palet", "tema", "theme", "dark", "gelap", "tampilan panel"] },
+      { href: "/panel/storage", labelKey: "panel.navStorage", icon: DatabaseIcon, adminOnly: true, keywords: ["file", "bucket", "penyimpanan", "disk", "ukuran"] },
     ],
   },
 ];
+
+function SearchIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 110-15 7.5 7.5 0 010 15z" />
+    </svg>
+  );
+}
+function ChevronIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 9l6 6 6-6" />
+    </svg>
+  );
+}
 
 /* A rosette: a mark applied to a thing, which is what a storefront's identity is.
  * Deliberately unlike GlobeIcon next to it — the two rows edit the same object and
@@ -301,68 +349,76 @@ function ImageIcon({ className }: { className?: string }) {
   );
 }
 
+function isActive(item: NavItem, pathname: string): boolean {
+  // Exact for /panel — as a prefix it would light up on every page. Elsewhere
+  // the trailing slash keeps /panel/product off /panel/products.
+  if (item.action || item.external) return false;
+  return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
+}
+
 function NavContent({
-  accountType,
-  features = [],
-  canSell,
+  groups,
   pendingActions = 0,
   collapsed = false,
+  folded,
+  onToggleGroup,
   onItemClick,
   onOpenAssets,
 }: {
-  accountType?: AccountType;
-  features?: FeatureKey[];
-  canSell?: boolean;
+  /** Already filtered to what this account may see. */
+  groups: NavGroup[];
   pendingActions?: number;
   /** Desktop rail. Every rule below is `md:`-scoped — the mobile drawer is always full. */
   collapsed?: boolean;
+  folded: ReadonlySet<string>;
+  onToggleGroup: (id: string) => void;
   onItemClick?: () => void;
   onOpenAssets?: () => void;
 }) {
   const t = useT();
   const pathname = usePathname();
 
-  const isVisible = (item: NavItem) => {
-    if (item.everyone) return true;
-    if (item.adminOnly) return accountType === "company";
-    if (item.sellerOnly) return !!canSell;
-    if (item.feature) return features.includes(item.feature) || (!!item.publisherToo && accountType === "agent");
-    return true;
-  };
-
   return (
     <>
-      <nav aria-label={t("panel.menu")} className="flex flex-col gap-5 py-3">
-        {navGroups.map((group) => {
-          const visibleItems = group.items.filter(isVisible);
-          if (visibleItems.length === 0) return null;
+      <nav aria-label={t("panel.menu")} className="flex flex-col gap-2 py-2">
+        {groups.map((group) => {
+          // The group holding the page you are on never folds — a folded group
+          // would hide the one row that says where you are.
+          const hasActive = group.items.some((item) => isActive(item, pathname));
+          const isFolded = folded.has(group.id) && !hasActive;
+          const groupLabel = t(group.labelKey);
+          const listId = `panel-nav-${group.id}`;
 
           return (
-            <div key={group.labelKey}>
-              {/* A group heading in a 64px rail is a truncated word, so it goes.
-                  The gap between groups still carries the grouping. */}
-              <p
-                className={`mb-1 px-3 text-[0.6875rem] font-semibold uppercase tracking-wider text-[var(--muted)]/70 ${
+            <div key={group.id}>
+              {/* A group heading in a 64px rail is a truncated word, so it goes —
+                  and the rail never folds: its icons are the whole menu. */}
+              <button
+                type="button"
+                onClick={() => onToggleGroup(group.id)}
+                aria-expanded={!isFolded}
+                aria-controls={listId}
+                title={t("panel.navGroupToggle", { group: groupLabel })}
+                className={`group/h flex w-full items-center gap-1 rounded-md px-2.5 py-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-[var(--muted)]/80 hover:text-foreground ${
                   collapsed ? "md:hidden" : ""
                 }`}
               >
-                {t(group.labelKey)}
-              </p>
-              <div className="flex flex-col gap-0.5">
-                {visibleItems.map((item) => {
-                  // Exact for /panel — as a prefix it would light up on every page.
-                  // Elsewhere the trailing slash keeps /panel/product off /panel/products.
-                  const active =
-                    !item.action &&
-                    !item.external &&
-                    (item.exact
-                      ? pathname === item.href
-                      : pathname === item.href || pathname.startsWith(`${item.href}/`));
+                <span className="truncate">{groupLabel}</span>
+                <ChevronIcon
+                  className={`ml-auto h-3 w-3 shrink-0 opacity-50 transition-transform group-hover/h:opacity-100 ${
+                    isFolded ? "-rotate-90" : ""
+                  }`}
+                />
+              </button>
+              <div
+                id={listId}
+                className={`flex-col gap-px ${isFolded ? (collapsed ? "hidden md:flex" : "hidden") : "flex"}`}
+              >
+                {group.items.map((item) => {
+                  const active = isActive(item, pathname);
                   const Icon = item.icon;
-                  // Roomier rows on touch, where the drawer has space to spare and
-                  // a thumb is a blunter instrument than a cursor.
-                  const linkClass = `flex items-center gap-3 rounded-lg px-3 py-3 text-[0.9375rem] transition-colors md:py-2.5 md:text-sm ${
-                    collapsed ? "md:justify-center md:px-0" : ""
+                  const linkClass = `flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors md:py-1.5 md:text-[0.8125rem] ${
+                    collapsed ? "md:justify-center md:px-0 md:py-2" : ""
                   } ${
                     active
                       ? "bg-[var(--accent-subtle)] font-medium text-[var(--primary)]"
@@ -373,10 +429,9 @@ function NavContent({
                   const content = (
                     <>
                       <span className="relative flex shrink-0 items-center">
-                        <Icon className="h-5 w-5 shrink-0" />
+                        <Icon className={`h-4 w-4 shrink-0 ${collapsed ? "md:h-5 md:w-5" : ""}`} />
                         {/* In the rail the count has nowhere to sit, so it becomes a
-                            dot on the icon — still "something needs you", which is
-                            the whole job of the badge at a glance. */}
+                            dot on the icon — still "something needs you". */}
                         {badgeCount > 0 && collapsed && (
                           <span
                             className="absolute -right-1 -top-1 hidden h-2 w-2 rounded-full bg-amber-500 ring-2 ring-[var(--card)] md:block"
@@ -387,7 +442,7 @@ function NavContent({
                       <span className={`truncate ${collapsed ? "md:hidden" : ""}`}>{label}</span>
                       {badgeCount > 0 && (
                         <span
-                          className={`ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-xs font-semibold text-white ${
+                          className={`ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[0.6875rem] font-semibold text-white ${
                             collapsed ? "md:hidden" : ""
                           }`}
                           title={t("panel.pendingActions", { count: badgeCount })}
@@ -397,8 +452,8 @@ function NavContent({
                       )}
                     </>
                   );
-                  // The label survives as a tooltip, which is the only thing left
-                  // naming the row once the text is hidden.
+                  // The label survives as a tooltip, the only thing naming the row
+                  // once the text is hidden.
                   const rowTitle = collapsed ? label : undefined;
 
                   if (item.action === "assets") {
@@ -449,19 +504,18 @@ function NavContent({
         })}
       </nav>
 
-      {/* Only "view site" here now. Signing out moved to the account menu in the
-          topbar, with the identity it belongs next to — a destructive-ish action
-          sitting under the nav was easy to hit while reaching for the last row. */}
-      <div className="mt-auto border-t border-[var(--border)] pt-3">
+      {/* Only "view site" here. Signing out lives in the account menu in the
+          topbar, next to the identity it belongs to. */}
+      <div className="mt-auto border-t border-[var(--border)] py-2">
         <Link
           href="/"
           onClick={onItemClick}
           title={collapsed ? t("panel.viewSite") : undefined}
-          className={`flex items-center gap-3 rounded-lg px-3 py-3 text-[0.9375rem] text-[var(--muted)] transition-colors hover:bg-[var(--background)] hover:text-foreground md:py-2.5 md:text-sm ${
-            collapsed ? "md:justify-center md:px-0" : ""
+          className={`flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-[var(--muted)] transition-colors hover:bg-[var(--background)] hover:text-foreground md:py-1.5 md:text-[0.8125rem] ${
+            collapsed ? "md:justify-center md:px-0 md:py-2" : ""
           }`}
         >
-          <HomeIcon className="h-5 w-5 shrink-0" />
+          <HomeIcon className={`h-4 w-4 shrink-0 ${collapsed ? "md:h-5 md:w-5" : ""}`} />
           <span className={collapsed ? "md:hidden" : ""}>{t("panel.viewSite")}</span>
         </Link>
       </div>
@@ -469,23 +523,108 @@ function NavContent({
   );
 }
 
+/** Outside the component, like components/panel-chrome.tsx: writing document.cookie mutates something React does not own. */
+function rememberFolded(folded: ReadonlySet<string>) {
+  document.cookie = foldedGroupsCookie([...folded]);
+}
+
+/** Typing in a field (or the code editor) — where "/" is a character, not a shortcut. */
+function isTypingTarget(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
+}
+
 export function PanelSidebar({
   accountType,
   canSell,
   pendingActions,
-  features,
+  features = [],
   brand,
+  foldedGroups = [],
 }: Props) {
   const t = useT();
-  const { collapsed, mobileOpen, closeMobile, openAssets } = usePanelChrome();
+  const router = useRouter();
+  const { collapsed, mobileOpen, setMobileOpen, closeMobile, openAssets } = usePanelChrome();
   const close = closeMobile;
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set(foldedGroups));
+  const [searching, setSearching] = useState(false);
+  const [railSearchOpen, setRailSearchOpen] = useState(false);
+  const searchRef = useRef<NavSearchHandle>(null);
+
+  // What this account may see — computed once, shared by the menu and the search,
+  // so the search can never offer a screen the menu would hide.
+  const groups = useMemo(() => {
+    const isVisible = (item: NavItem) => {
+      if (item.everyone) return true;
+      if (item.adminOnly) return accountType === "company";
+      if (item.sellerOnly) return !!canSell;
+      if (item.feature) return features.includes(item.feature) || (!!item.publisherToo && accountType === "agent");
+      return true;
+    };
+    return navGroups
+      .map((g) => ({ ...g, items: g.items.filter(isVisible) }))
+      .filter((g) => g.items.length > 0);
+  }, [accountType, canSell, features]);
+
+  const searchItemsList = useMemo<NavSearchItem[]>(
+    () => [
+      ...groups.flatMap((g) =>
+        g.items.map((item) => ({
+          key: item.href,
+          label: t(item.labelKey),
+          group: t(g.labelKey),
+          keywords: item.keywords,
+          icon: item.icon,
+        })),
+      ),
+      { key: "/", label: t("panel.viewSite"), group: "", keywords: ["storefront", "toko", "website", "beranda"], icon: HomeIcon },
+    ],
+    [groups, t],
+  );
+
+  const toggleGroup = useCallback((id: string) => {
+    setFolded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      rememberFolded(next);
+      return next;
+    });
+  }, []);
+
+  const go = useCallback(
+    (picked: NavSearchItem) => {
+      setRailSearchOpen(false);
+      setSearching(false);
+      close();
+      if (picked.key === "#assets") openAssets();
+      else router.push(picked.key);
+    },
+    [close, openAssets, router],
+  );
+
+  // ⌘K / Ctrl+K anywhere in the panel, and "/" when not typing: jump to search.
+  // In the 64px rail there is no field to focus, so it opens the floating one.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const combo = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k";
+      const slash = e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !isTypingTarget(e.target);
+      if (!combo && !slash) return;
+      e.preventDefault();
+      const desktop = window.matchMedia("(min-width: 768px)").matches;
+      if (desktop && collapsed) setRailSearchOpen(true);
+      else {
+        if (!desktop) setMobileOpen(true);
+        // After the drawer has rendered open.
+        requestAnimationFrame(() => searchRef.current?.focus());
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [collapsed, setMobileOpen]);
 
   return (
     <>
-      {/* No bar of its own any more. It used to render a `sticky top-0` header
-          here for phones, which put a second bar on the page next to the one the
-          content pane now owns — see components/panel-topbar.tsx. */}
-
       {/* Mobile overlay */}
       {mobileOpen && (
         <div
@@ -495,16 +634,13 @@ export function PanelSidebar({
         />
       )}
 
-      {/* Sidebar: desktop fixed, mobile as drawer.
-          Wider on mobile — a 224px drawer left long labels truncating against a
-          strip of dimmed page nobody was going to read.
-
-          On desktop it collapses to a 64px rail. Collapsed is a WIDTH, not a
-          hidden sidebar: the icons stay reachable, so a wide screen can give the
-          content 200 more pixels without giving up one-click navigation. */}
+      {/* Sidebar: desktop fixed, mobile as drawer. On desktop it collapses to a
+          64px rail — a WIDTH, not a hidden sidebar: the icons stay reachable.
+          Expanded it is 240px now, not 256: the rows are denser, and the content
+          gets the difference. */}
       <aside
-        className={`fixed left-0 top-0 z-40 flex h-full w-[86vw] max-w-sm flex-col border-r border-[var(--border)] bg-[var(--card)] transition-transform duration-200 ease-out md:translate-x-0 md:transition-[width] ${
-          collapsed ? "md:w-16" : "md:w-64"
+        className={`fixed left-0 top-0 z-40 flex h-full w-[82vw] max-w-xs flex-col border-r border-[var(--border)] bg-[var(--card)] transition-transform duration-200 ease-out md:translate-x-0 md:transition-[width] ${
+          collapsed ? "md:w-16" : "md:w-60"
         } ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}
       >
         <div
@@ -519,8 +655,7 @@ export function PanelSidebar({
             title={collapsed ? brand.name : undefined}
           >
             {/* A wordmark squeezed into a 64px rail is an unreadable smear, so the
-                rail wears the square mark instead — the same split the favicon and
-                the header logo already make (see lib/site-brand.ts). */}
+                rail wears the square mark instead (see lib/site-brand.ts). */}
             <span className={collapsed ? "md:hidden" : ""}>
               <SiteLogo brand={brand} imgClassName="h-7 w-auto max-w-[150px]" markClassName="h-6 w-6" />
             </span>
@@ -545,34 +680,57 @@ export function PanelSidebar({
           </button>
         </div>
 
-        {/* Tidak ada switcher situs di sini lagi. Ia pindah ke halamannya sebagai
-            <PanelSiteFilter /> — sebuah select berisi hostname tidak punya versi
-            64px yang jujur, jadi di rail kontrolnya hilang persis saat layarnya
-            paling lebar; dan filter ada gunanya di sebelah data yang difilter. */}
+        {/* Search: a field in the full sidebar (and the phone drawer, which is
+            always full), a button in the rail that opens the same field beside it. */}
+        <div className={`shrink-0 px-3 pt-3 ${collapsed ? "md:hidden" : ""}`}>
+          <PanelNavSearch ref={searchRef} items={searchItemsList} onSelect={go} onQueryChange={(q) => setSearching(!!q.trim())} />
+        </div>
+        <div className={collapsed ? "hidden shrink-0 justify-center pt-2 md:flex" : "hidden"}>
+          <button
+            type="button"
+            onClick={() => setRailSearchOpen(true)}
+            title={`${t("panel.navSearchLabel")} (⌘K)`}
+            aria-label={t("panel.navSearchLabel")}
+            className="rounded-md p-2 text-[var(--muted)] hover:bg-[var(--background)] hover:text-foreground"
+          >
+            <SearchIcon className="h-5 w-5" />
+          </button>
+        </div>
 
         <div
-          className={`flex flex-1 flex-col overflow-y-auto px-3 pb-[env(safe-area-inset-bottom)] ${
+          // While a search has results on screen the menu steps aside — except in
+          // the desktop rail, whose search floats beside it instead.
+          className={`flex-1 flex-col overflow-y-auto px-3 pb-[env(safe-area-inset-bottom)] ${
             collapsed ? "md:px-2" : ""
-          }`}
+          } ${searching ? (collapsed ? "hidden md:flex" : "hidden") : "flex"}`}
         >
           <NavContent
-            accountType={accountType}
-            features={features}
-            canSell={canSell}
+            groups={groups}
             pendingActions={pendingActions}
             collapsed={collapsed}
+            folded={folded}
+            onToggleGroup={toggleGroup}
             onItemClick={close}
             onOpenAssets={openAssets}
           />
         </div>
       </aside>
 
+      {/* The rail's search, floating beside it. */}
+      {railSearchOpen && (
+        <>
+          <div className="fixed inset-0 z-40 hidden md:block" onClick={() => setRailSearchOpen(false)} aria-hidden />
+          <div className="fixed left-[4.5rem] top-3 z-50 hidden w-80 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 shadow-xl md:block">
+            <PanelNavSearch items={searchItemsList} onSelect={go} onDismiss={() => setRailSearchOpen(false)} autoFocus />
+          </div>
+        </>
+      )}
+
       {/* Spacer: holds the place the fixed sidebar occupies, at whichever width. */}
       <div
-        className={`hidden shrink-0 transition-[width] md:block ${collapsed ? "w-16" : "w-64"}`}
+        className={`hidden shrink-0 transition-[width] md:block ${collapsed ? "w-16" : "w-60"}`}
         aria-hidden
       />
-
     </>
   );
 }

@@ -10,7 +10,7 @@ import { paletteCss, surfaceCss, PANEL_SURFACES } from "@/lib/palette";
 import { PanelSidebar } from "@/components/panel-sidebar";
 import { PanelTopbar } from "@/components/panel-topbar";
 import { PanelChrome } from "@/components/panel-chrome";
-import { PANEL_SIDEBAR_COOKIE, isSidebarCollapsed } from "@/lib/panel-chrome";
+import { PANEL_GROUPS_COOKIE, PANEL_SIDEBAR_COOKIE, isSidebarCollapsed, parseFoldedGroups } from "@/lib/panel-chrome";
 import { EmailConfirmBanner } from "@/components/email-confirm-banner";
 import { EmailVerifyNotice } from "@/components/email-verify-notice";
 import { LocaleProvider } from "@/lib/i18n/client";
@@ -98,7 +98,9 @@ export default async function PanelLayout({
   const locale = await requestLocale();
   // Read here, not on the client: the sidebar width has to be right in the FIRST
   // paint, or every panel page opens 256px wide and snaps to 64px on hydration.
-  const collapsed = isSidebarCollapsed((await cookies()).get(PANEL_SIDEBAR_COOKIE)?.value);
+  const jar = await cookies();
+  const collapsed = isSidebarCollapsed(jar.get(PANEL_SIDEBAR_COOKIE)?.value);
+  const foldedGroups = parseFoldedGroups(jar.get(PANEL_GROUPS_COOKIE)?.value);
   const brand = siteBrand(await currentSite(), locale);
 
   return (
@@ -121,6 +123,7 @@ export default async function PanelLayout({
         pendingActions={pendingActions}
         features={features}
         brand={brand}
+        foldedGroups={foldedGroups}
       />
       <div className="flex flex-1 flex-col min-w-0">
         {/* In the content pane, not across the window: the sidebar keeps its own
