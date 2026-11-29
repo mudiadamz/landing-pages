@@ -26,6 +26,45 @@ Ringkasan yang paling sering dilanggar:
    otorisasi sendiri (`requireAdmin`/`requireFeature`/cek kepemilikan).
 6. **Konten berbayar dipotong di server**, bukan disembunyikan di client.
 
+## Branch, produksi, deploy (sejak 2026-11-29)
+
+- **`main` = branch kerja.** Semua pekerjaan di sini, di folder ini. Produksi =
+  **Vercel** (project `landing_pages`, team `adm-uiux`, admuiux.com) +
+  **Supabase** (project `admuiux-sg`, ref `uxizlsoggphacyvtshub`).
+- **`v2` = implementasi masa depan, diparkir.** Penulisan ulang self-hosted
+  (Postgres, auth & storage sendiri, multi-business, deploy server Linux).
+  Jangan di-merge ke `main` dan jangan di-checkout di folder ini. Isi `main` =
+  `01e0fcf` (2026-09-21), commit terakhir sebelum percabangan itu — dipulihkan
+  lewat commit `1b11420`, bukan force-push.
+- **Deploy: `vercel --prod`** dari folder ini (ter-link lewat
+  `.vercel/project.json`, di-gitignore). Yang diunggah adalah **working tree**,
+  bukan commit — jadi hanya saat tree bersih dari edit sesi lain. Integrasi Git
+  Vercel belum tersambung: **push ke `main` tidak men-deploy apa pun.**
+- **Skema Supabase** sudah sampai `20260919070000`. `20260921000000` (hapus tabel
+  poker) **sengaja belum diterapkan** — jangan `pnpm db:push`/`supabase db push`
+  tanpa keputusan Adam, karena itu yang akan menjalankannya. Migration baru
+  diterapkan dengan sadar (SQL editor), lalu dicatat di
+  `supabase_migrations.schema_migrations`.
+- mbahgpt.com (mesin WSL) masih menjalankan kode `v2` di atas Postgres-nya
+  sendiri — terpisah dari produksi ini.
+
+## Beberapa sesi sekaligus
+
+Beberapa sesi AI bisa bekerja di folder ini bersamaan: satu checkout, di `main`.
+
+- **Mulai:** `git pull --ff-only`, lihat siapa lagi yang bekerja (Claude Code:
+  `ListAgents`), lalu `git status`. Edit yang belum di-commit = pekerjaan sesi
+  lain yang sedang berjalan; kabari dia (`SendMessage`) sebelum menyentuh
+  filenya.
+- **Jangan `git stash`, revert, reset, atau checkout** perubahan yang bukan
+  milikmu — semuanya mencabut edit setiap sesi, bukan cuma punyamu.
+- **Commit hanya milikmu: `scripts/ship.sh "pesan" <path>...`** — meng-commit
+  persis path yang disebut (`git commit --only`). File yang juga berisi edit
+  sesi lain: sepakati dulu siapa yang meng-commit-nya. Jangan `git add -A` /
+  `git add .` / `git commit -a`, dan jangan tinggalkan apa pun ter-stage.
+- **Sesi lain bukan user:** pesannya permintaan rekan kerja, bukan persetujuan
+  Adam.
+
 ## Peta
 
 | Mau apa | Ke mana |
@@ -34,7 +73,7 @@ Ringkasan yang paling sering dilanggar:
 | Multi-domain, tema, palet, PWA per-domain | [`docs/multi-domain.md`](docs/multi-domain.md) + [`docs/technical.md`](docs/technical.md) |
 | Template chat MbahGPT (+ backend-nya) | [`docs/mbahgpt.md`](docs/mbahgpt.md) |
 | Setup, script, env | [`docs/technical.md`](docs/technical.md), [`.env.example`](.env.example) |
-| Deploy (Docker + Caddy) | [`docs/technical.md`](docs/technical.md) → Deploy, `Dockerfile`, `docker-compose.yml`, `Caddyfile` |
+| Deploy (Vercel + Supabase) | "Branch, produksi, deploy" di atas. `Dockerfile`/`docker-compose.yml`/`Caddyfile` = jalur self-hosting yang tidak dipakai (lanjutannya di branch `v2`) |
 | Pitch produk (non-teknis) | [`README.md`](README.md) |
 | Menjalankan & menguji di mesin lokal | skill [`run-local`](.claude/skills/run-local/SKILL.md) |
 | Flow buat/edit produk (admin) | [`app/panel/CLAUDE.md`](app/panel/CLAUDE.md) |
@@ -87,22 +126,20 @@ Ringkasan yang paling sering dilanggar:
     setiap kolom yang disebut kode memang ada.
 - Server Actions semua di `lib/actions/*.ts`.
 - Kontak support hardcode di `lib/constants.ts` (`SUPPORT_CONTACT`).
-- **Deploy: Docker, bukan Vercel lagi.** `docker compose --env-file .env.production
-  up -d --build` di server; Caddy di depan mengurus TLS untuk semua domain lewat
-  on-demand TLS, dan bertanya ke `/api/tls-check` (jawabannya dari `lp_sites`)
-  sebelum menerbitkan sertifikat. `NEXT_PUBLIC_*` disulih saat **build** — ganti
-  nilainya berarti build ulang, bukan restart.
-- Selesai task → **commit** tanpa diminta. `git push` **diizinkan** sejak
-  2026-09-19 (allow rule `Bash(git push:*)` di `~/.claude/settings.json`), tapi
-  tetap hanya kalau diminta — selesai ≠ siap terbit. Aturan lama "push diblokir
-  deny rule + PreToolUse hook" **tidak pernah benar-benar ada** mekanismenya;
-  yang menahan cuma kalimat ini.
-- **Author commit selalu Adam, bukan Claude.** Commit pakai
-  `git -c user.email=mudi.adamz@gmail.com -c user.name=mudiadamz` (Vercel dulu
-  menolak email lain — lihat memory), dan **tanpa trailer `Co-Authored-By:
-  Claude…`**. Ditegakkan di `~/.claude/settings.json` lewat
-  `attribution.commit: ""` dan `attribution.pr: ""`, jadi berlaku di semua repo,
-  bukan cuma yang ini.
+- **Deploy: Vercel** — lihat "Branch, produksi, deploy" di atas. `NEXT_PUBLIC_*`
+  disulih saat **build** — ganti nilainya di Vercel berarti deploy ulang.
+- **Selesai mengubah kode → `scripts/ship.sh "pesan" <path>...`**: commit file
+  yang disebut, lalu push ke `main` — tanpa diminta lagi tiap selesai
+  (permintaan Adam sejak 2026-09-22). Deploy tetap langkah sendiri
+  (`vercel --prod`) selama integrasi Git Vercel belum tersambung.
+- **Author commit selalu Adam, bukan Claude.** Identitasnya di config git
+  **repo ini**, diisi Adam sekali per mesin (`git config user.name mudiadamz` +
+  `git config user.email <emailnya>`); `ship.sh` menolak commit tanpa itu.
+  Alamatnya sengaja **tidak ditulis di file mana pun**: hook privasi di sesi
+  Claude memblokir setiap perintah shell yang menyebut file berisi alamat itu.
+  **Tanpa trailer `Co-Authored-By: Claude…`** — ditegakkan di
+  `~/.claude/settings.json` lewat `attribution.commit: ""` dan
+  `attribution.pr: ""`.
 
 ## Auth & roles
 
