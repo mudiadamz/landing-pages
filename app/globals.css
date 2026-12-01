@@ -14,19 +14,27 @@
   /* Declare a light scheme so browsers (e.g. Android auto-dark) don't follow
      the device and force-darken the page. Dark is opt-in via html.dark only. */
   color-scheme: light;
-  --background: #fdfcfb;
-  --foreground: #1d1d1f;
-  --card: #ffffff;
+  /* Material Design 3 surfaces (2026-12-01): neutrals carrying a little of the
+     storefront's own primary, the way M3 derives "surface" from the source
+     colour. --primary is set per site by paletteCss on this same element, so
+     every palette gets its own tint with no per-palette table. Templates with a
+     surface identity of their own (registry `surfaces`) still override these. */
+  --md-surface: color-mix(in srgb, var(--primary) 5%, #fdfcff);
+  --md-surface-card: color-mix(in srgb, var(--primary) 2%, #ffffff);
+  --md-outline-variant: color-mix(in srgb, var(--primary) 12%, #c9c5cd);
+  --background: var(--md-surface);
+  --foreground: #1b1b1f;
+  --card: var(--md-surface-card);
   /* Third mood colour; overridden per storefront by paletteCss. */
   --secondary: #c2410c;
-  --muted: #5c5c61;
-  --border: #e5e5e7;
+  --muted: #49454f;
+  --border: var(--md-outline-variant);
   /* An ORNAMENTAL rule, as opposed to --border, which is structural.
      Same value here so nothing changes for the templates that never think about
      it; a template with a decorative identity (mbahgpt) overrides it and gets a
      line that reads as a flourish without also repainting every input, card and
      divider on the page. */
-  --rule: #e5e5e7;
+  --rule: var(--md-outline-variant);
   --ring: #1a5f4a;
   --primary: #1a5f4a;
   --primary-foreground: #ffffff;
@@ -45,13 +53,16 @@
 
 html.dark {
   color-scheme: dark;
-  --background: #0d0d0f;
-  --foreground: #f5f5f7;
-  --card: #161618;
+  --md-surface: color-mix(in srgb, var(--primary) 7%, #111316);
+  --md-surface-card: color-mix(in srgb, var(--primary) 10%, #1b1c20);
+  --md-outline-variant: color-mix(in srgb, var(--primary) 14%, #46464f);
+  --background: var(--md-surface);
+  --foreground: #e4e2e6;
+  --card: var(--md-surface-card);
   --secondary: #fb923c;
-  --muted: #86868b;
-  --border: #2d2d2f;
-  --rule: #2d2d2f;
+  --muted: #c8c5ce;
+  --border: var(--md-outline-variant);
+  --rule: var(--md-outline-variant);
   --ring: #3d8b6e;
   --primary: #3d8b6e;
   --primary-foreground: #ffffff;
@@ -67,14 +78,37 @@ html.dark {
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-auman);
+  /* Roboto, Material's typeface. Auman stays loaded for the templates that use
+     it by name as a display face (pustaka, mbahgpt). */
+  --font-sans: var(--font-roboto);
   --font-mono: var(--font-geist-mono);
+}
+
+/* Material Design 3 shape and elevation, as Tailwind tokens — so the ~800
+   existing rounded-* / shadow-* classes take M3 values without being touched.
+   Shape scale: extra-small 4, small 8, medium 12, large 16, extra-large 28.
+   Elevation: the M3 key + ambient shadow pairs, levels 1–5. */
+@theme {
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.75rem;
+  --radius-3xl: 1.75rem;
+  --shadow-2xs: 0 1px 2px 0 rgb(0 0 0 / 0.15);
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.3), 0 1px 3px 1px rgb(0 0 0 / 0.15);
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3), 0 1px 3px 1px rgb(0 0 0 / 0.15);
+  --shadow-md: 0 1px 2px 0 rgb(0 0 0 / 0.3), 0 2px 6px 2px rgb(0 0 0 / 0.15);
+  --shadow-lg: 0 1px 3px 0 rgb(0 0 0 / 0.3), 0 4px 8px 3px rgb(0 0 0 / 0.15);
+  --shadow-xl: 0 2px 3px 0 rgb(0 0 0 / 0.3), 0 6px 10px 4px rgb(0 0 0 / 0.15);
+  --shadow-2xl: 0 4px 4px 0 rgb(0 0 0 / 0.3), 0 8px 12px 6px rgb(0 0 0 / 0.15);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-sans), var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  font-family: var(--font-roboto), var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
 }
 
 /* Preview reader (/lp): the page is a touch taller than the visual viewport so
@@ -1079,4 +1113,108 @@ a:hover .cat-tile .cat-icon { transform: scale(1.15) rotate(-7deg); }
 .page-editor:empty::before {
   content: "Tulis isi halaman di sini…";
   color: var(--muted);
+}
+
+/* =========================================================================
+   Material Design 3 — components (2026-12-01, Adam: "change the whole theme
+   to material UI").
+
+   The app has no shared Button/Input components: every screen writes its own
+   Tailwind classes. So instead of 227 files, M3's shapes and states are applied
+   here, keyed off the classes those screens already use:
+     - a FILLED button is anything clickable with the exact class
+       `bg-[var(--primary)]` (not the /10 tints, which are tonal chips);
+     - a TEXT FIELD is an input/select/textarea that draws a `border`.
+
+   UNLAYERED on purpose. Tailwind's utilities live in @layer utilities, and an
+   unlayered rule beats any layered one regardless of specificity or order — so
+   `rounded-lg` on a field reliably becomes M3's 4px, and a focus:ring utility
+   gives way to M3's 2px primary edge. Everything is wrapped in :where() so these
+   rules stay at zero specificity among themselves and a page that really needs
+   its own look can still win with any unlayered rule of its own.
+
+   The code editor (Monaco) draws its own widgets; it is excluded throughout.
+   ========================================================================= */
+
+:root {
+  /* M3 state-layer opacities: hover 8%, focus/pressed 12%. */
+  --md-state-hover: 8%;
+  --md-state-press: 12%;
+  /* M3 "outline": the edge of a text field, stronger than outline-variant. */
+  --md-outline: color-mix(in srgb, var(--foreground) 50%, var(--background));
+}
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 28%, transparent);
+}
+
+/* Filled buttons: full-round shape, M3 label-large type, level-1 lift on hover. */
+:where(button, a, [role="button"], input[type="submit"])[class~="bg-[var(--primary)]"]:not(.monaco-editor *) {
+  border-radius: 9999px;
+  font-weight: 500;
+  letter-spacing: 0.00625em;
+  transition-property: background-color, background-image, box-shadow, color, opacity;
+  transition-duration: 150ms;
+}
+:where(button, a, [role="button"], input[type="submit"])[class~="bg-[var(--primary)]"]:not(:disabled, [aria-disabled="true"], .monaco-editor *):hover {
+  box-shadow: var(--shadow-sm);
+  opacity: 1;
+}
+
+/* State layers: a translucent wash of the content colour over whatever the
+   button already is — filled, tonal, outlined or text — instead of each screen's
+   own hover:opacity. Drawn as a background-image so it needs no extra element
+   and leaves the button's own background colour alone. */
+:where(button, [role="button"], a[class~="bg-[var(--primary)]"]):not(:disabled, [aria-disabled="true"], .monaco-editor *):hover {
+  background-image: linear-gradient(
+    color-mix(in srgb, currentColor var(--md-state-hover), transparent),
+    color-mix(in srgb, currentColor var(--md-state-hover), transparent)
+  );
+}
+:where(button, [role="button"], a[class~="bg-[var(--primary)]"]):not(:disabled, [aria-disabled="true"], .monaco-editor *):active {
+  background-image: linear-gradient(
+    color-mix(in srgb, currentColor var(--md-state-press), transparent),
+    color-mix(in srgb, currentColor var(--md-state-press), transparent)
+  );
+}
+
+/* Keyboard focus: M3's focus indicator, a ring offset from the component. */
+:where(button, a, [role="button"], summary):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Outlined text fields. Search fields keep their own (M3's search bar is
+   full-round), and so does anything drawn deliberately as a pill. */
+:where(
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="search"], [type="submit"], [type="button"], [type="reset"]),
+    select,
+    textarea
+  )[class~="border"]:not([class~="rounded-full"], .monaco-editor *) {
+  border-radius: 0.25rem;
+  border-color: var(--md-outline);
+  transition: border-color 150ms, box-shadow 150ms;
+}
+:where(
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="search"], [type="submit"], [type="button"], [type="reset"]),
+    select,
+    textarea
+  )[class~="border"]:not([class~="rounded-full"], :disabled, :focus, .monaco-editor *):hover {
+  border-color: var(--foreground);
+}
+:where(
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="submit"], [type="button"], [type="reset"]),
+    select,
+    textarea
+  )[class~="border"]:not(.monaco-editor *):focus {
+  outline: none;
+  border-color: var(--primary);
+  /* 1px border + 1px inset = M3's 2px focused outline, without the field
+     shifting by a pixel. */
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+/* Selection controls take the theme colour, as M3's checkbox/radio/slider do. */
+:where(input[type="checkbox"], input[type="radio"], input[type="range"], progress) {
+  accent-color: var(--primary);
 }

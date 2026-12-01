@@ -267,8 +267,19 @@ export type Surfaces = {
   rule?: string;
 };
 
-/** What the panel re-asserts, so a storefront's surfaces never reach the admin UI. */
+/** Fallback surfaces for surfaceCss when a template's value is not valid hex. */
 export const PANEL_SURFACES: Surfaces = { background: "#fdfcfb", card: "#ffffff" };
+
+/**
+ * What the panel re-asserts, so a storefront's surfaces never reach the admin
+ * UI: the Material Design 3 surfaces from app/globals.css, tinted by the PANEL
+ * palette's primary. On the canonical domain the root layout has already
+ * written the template's own surfaces onto :root; this, rendered after it,
+ * puts the panel back on M3's. Both themes, because the tokens it points at
+ * already have a light and a dark value. A constant — nothing interpolated.
+ */
+export const PANEL_SURFACE_CSS =
+  ":root{--background:var(--md-surface);--card:var(--md-surface-card);--rule:var(--md-outline-variant)}";
 
 export function surfaceCss(s: Surfaces): string {
   return (

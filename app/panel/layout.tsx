@@ -6,7 +6,7 @@ import { siteBrand } from "@/lib/site-brand";
 import { getProfile, getAccessibleFeatures, canSellOnCurrentSite } from "@/lib/actions/profiles";
 import { getPublisherApplications } from "@/lib/actions/admin";
 import { getPanelPalette } from "@/lib/actions/site-settings";
-import { paletteCss, surfaceCss, PANEL_SURFACES } from "@/lib/palette";
+import { paletteCss, PANEL_SURFACE_CSS } from "@/lib/palette";
 import { PanelSidebar } from "@/components/panel-sidebar";
 import { PanelTopbar } from "@/components/panel-topbar";
 import { PanelChrome } from "@/components/panel-chrome";
@@ -115,7 +115,7 @@ export default async function PanelLayout({
           on the canonical domain that style is on this page too — the admin UI
           should not inherit a storefront's page colour. */}
       <style
-        dangerouslySetInnerHTML={{ __html: paletteCss(palette) + surfaceCss(PANEL_SURFACES) }}
+        dangerouslySetInnerHTML={{ __html: paletteCss(palette) + PANEL_SURFACE_CSS }}
       />
       <PanelSidebar
         accountType={profile?.account_type}

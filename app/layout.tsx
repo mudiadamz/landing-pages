@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { Suspense } from "react";
 import { getCustomJs, getTracking } from "@/lib/actions/site-settings";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Roboto } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
 import { RouteProgress } from "@/components/route-progress";
@@ -32,6 +32,15 @@ const geistSans = Geist({
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+});
+
+// Roboto: Material Design's typeface, the base font since the M3 theme
+// (app/globals.css → "Material Design 3"). Variable font, so every weight the
+// classes ask for is real rather than faux-bold.
+const roboto = Roboto({
+  variable: "--font-roboto",
+  subsets: ["latin"],
+  display: "swap",
 });
 
 
@@ -233,7 +242,7 @@ export default async function RootLayout({
         />
       </head>
       <body
-        className={`${aumanDisplay.variable} ${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${roboto.variable} ${aumanDisplay.variable} ${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         {/* Per-storefront palette. In the BODY to match app/panel/layout.tsx, which
             puts the panel palette here so it lands after Next's hoisted stylesheet
