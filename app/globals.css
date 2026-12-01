@@ -1161,6 +1161,15 @@ a:hover .cat-tile .cat-icon { transform: scale(1.15) rotate(-7deg); }
   opacity: 1;
 }
 
+/* Outlined buttons: a bordered control with centred content ("Masuk dengan
+   Google", secondary actions) is M3's outlined button — full-round too. An
+   icon-only one becomes a circle, which is M3's outlined icon button. List rows
+   and cards are bordered but not centred, so they keep their shape. */
+:where(button, a, [role="button"])[class~="border"][class~="justify-center"]:not([class~="rounded-full"], .monaco-editor *) {
+  border-radius: 9999px;
+  font-weight: 500;
+}
+
 /* State layers: a translucent wash of the content colour over whatever the
    button already is — filled, tonal, outlined or text — instead of each screen's
    own hover:opacity. Drawn as a background-image so it needs no extra element
@@ -1193,7 +1202,16 @@ a:hover .cat-tile .cat-icon { transform: scale(1.15) rotate(-7deg); }
   )[class~="border"]:not([class~="rounded-full"], .monaco-editor *) {
   border-radius: 0.25rem;
   border-color: var(--md-outline);
+  /* M3's outlined field has no fill — the outline is the whole container — so
+     a field inside a white card no longer shows the page colour through it. */
+  background-color: transparent;
   transition: border-color 150ms, box-shadow 150ms;
+}
+/* Native <select> menus render their options in the field's colours; a
+   transparent field would give them a transparent list on some platforms. */
+:where(select)[class~="border"]:not([class~="rounded-full"]) option {
+  background-color: var(--card);
+  color: var(--foreground);
 }
 :where(
     input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="search"], [type="submit"], [type="button"], [type="reset"]),
