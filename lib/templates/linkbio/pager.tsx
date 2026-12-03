@@ -21,6 +21,7 @@ export function Pager({
   sort,
   categories,
   locale,
+  onNavigate,
 }: {
   page: number;
   pageCount: number;
@@ -28,11 +29,23 @@ export function Pager({
   sort?: string;
   categories: string[];
   locale: Locale;
+  /**
+   * Turn a page change into a fetch of the list alone (lib/templates/linkbio/
+   * listing.tsx) instead of a server render of the whole homepage. The links
+   * stay real links either way, so open-in-new-tab and no-JS still work.
+   */
+  onNavigate?: (page: number) => void;
 }) {
   const t = translator(locale);
   if (pageCount <= 1) return null;
 
   const href = (p: number) => listingHref({ categories, query, sort, page: p });
+  const intercept = (p: number) => (e: React.MouseEvent<HTMLAnchorElement>) => {
+    // A plain left click only — a modified click means "somewhere else".
+    if (!onNavigate || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    onNavigate(p);
+  };
 
   const box =
     "flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-medium transition-colors";
@@ -40,7 +53,7 @@ export function Pager({
   return (
     <nav className="mt-6 flex items-center justify-between gap-3" aria-label={t("home.pagerLabel")}>
       {page > 1 ? (
-        <Link href={href(page - 1)} rel="prev" className={`${box} bg-[var(--card)] text-foreground hover:bg-[var(--accent-subtle)]`}>
+        <Link href={href(page - 1)} onClick={intercept(page - 1)} rel="prev" className={`${box} bg-[var(--card)] text-foreground hover:bg-[var(--accent-subtle)]`}>
           {t("home.pagerPrev")}
         </Link>
       ) : (
@@ -56,7 +69,7 @@ export function Pager({
       </span>
 
       {page < pageCount ? (
-        <Link href={href(page + 1)} rel="next" className={`${box} bg-[var(--card)] text-foreground hover:bg-[var(--accent-subtle)]`}>
+        <Link href={href(page + 1)} onClick={intercept(page + 1)} rel="next" className={`${box} bg-[var(--card)] text-foreground hover:bg-[var(--accent-subtle)]`}>
           {t("home.pagerNext")}
         </Link>
       ) : (

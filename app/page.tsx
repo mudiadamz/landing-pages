@@ -1,12 +1,13 @@
 import type { Viewport } from "next";
 import { createClient } from "@/lib/supabase/server";
-import { getHomepageListing, getCategories, type HomepageSort } from "@/lib/actions/landing-pages";
+import { getHomepageListing, getCategories } from "@/lib/actions/landing-pages";
 import { getPublicReviews, getReviewCounts } from "@/lib/actions/reviews";
 import { getHero } from "@/lib/actions/site-settings";
 import { currentSite } from "@/lib/site-resolve";
 import { TemplateHomeView } from "@/lib/templates/chrome";
 import { getSiteContent, getOtherLinks, getSocialUrls } from "@/lib/actions/site-settings";
 import { requestLocale } from "@/lib/i18n/request";
+import { parseListingSearchParams } from "@/lib/listing-params";
 
 /**
  * viewport-fit=cover so the top cover can reach past the notch into the status
@@ -39,20 +40,7 @@ type Props = {
 export default async function Home({ searchParams }: Props) {
   const supabase = await createClient();
   const sp = await searchParams;
-  const one = (v?: string | string[]) => (Array.isArray(v) ? v[0] : v) ?? "";
-  const sort: HomepageSort = one(sp.sort) === "popular" ? "popular" : "newest";
-  const q = one(sp.q).trim();
-  const page = Math.max(1, parseInt(one(sp.page), 10) || 1);
-  // Category chips are a toggle set, carried as one comma-separated `cat`.
-  // Deduped and capped: the parameter is user-editable and feeds an `in (...)`.
-  const categorySlugs = [
-    ...new Set(
-      (Array.isArray(sp.cat) ? sp.cat.join(",") : sp.cat ?? "")
-        .split(",")
-        .map((v) => v.trim())
-        .filter(Boolean),
-    ),
-  ].slice(0, 20);
+  const { sort, q, page, categorySlugs } = parseListingSearchParams(sp);
   const {
     data: { user },
   } = await supabase.auth.getUser();
