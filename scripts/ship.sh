@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Commit your work and push it to main:
+# Commit your work, push it to main, and deploy it to production:
 #
 #   scripts/ship.sh "commit message" <path>...
 #
@@ -9,9 +9,16 @@
 #      A named file is committed WHOLE, so a file that also holds a peer's
 #      edits needs agreeing on first (CLAUDE.md → "Beberapa sesi sekaligus").
 #   2. Push, retrying network failures.
+#   3. Deploy THAT COMMIT to Vercel production (admuiux.com) — every time, since
+#      2026-12-03 (Adam: "always vercel prod and push each done").
 #
-# Deploying is separate (`vercel --prod`, CLAUDE.md → "Branch, produksi,
-# deploy"): Vercel's Git integration is not connected, so a push deploys nothing.
+# Step 3 deploys a clean export of HEAD (`git archive`), not this folder:
+# `vercel --prod` uploads whatever directory it is given, and this one may hold
+# another session's unfinished edits. Deploying the export means production is
+# always exactly what is on GitHub. Vercel's Git integration is not connected,
+# so without this step a push deploys nothing.
+#
+# SHIP_NO_DEPLOY=1 skips step 3 (commit + push only).
 #
 # The author comes from this repo's own git config, set once per machine:
 #   git config user.name mudiadamz && git config user.email <Adam's email>
@@ -54,7 +61,7 @@ until mkdir "$LOCK" 2>/dev/null; do
   if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
     rm -rf "$LOCK"; continue
   fi
-  [ "$waited" -lt 300 ] || { echo "!! another ship (pid ${owner:-?}) held the lock for 5 min; giving up" >&2; exit 1; }
+  [ "$waited" -lt 900 ] || { echo "!! another ship (pid ${owner:-?}) held the lock for 15 min (deploys take minutes); giving up" >&2; exit 1; }
   [ $((waited % 30)) -eq 0 ] && echo "==> another ship is running (pid ${owner:-?}); waiting"
   sleep 2; waited=$((waited + 2))
 done
@@ -67,13 +74,44 @@ git commit -q --only -m "$msg" -- "$@"
 git log -1 --format='==> committed %h %s'
 
 # 2. Push.
+pushed=0
 for delay in 0 2 5 10; do
   [ "$delay" = 0 ] || { echo "==> push failed; retrying in ${delay}s"; sleep "$delay"; }
   if git push -q origin main; then
-    echo "==> pushed to main (not deployed — run: vercel --prod)"
-    exit 0
+    echo "==> pushed to main"
+    pushed=1
+    break
   fi
 done
-echo "!! push failed. If it was rejected, another machine pushed first:" >&2
-echo "   git pull --ff-only, then: git push origin main" >&2
-exit 1
+if [ "$pushed" != 1 ]; then
+  echo "!! push failed. If it was rejected, another machine pushed first:" >&2
+  echo "   git pull --ff-only, then: git push origin main — and deploy with SHIP_NO_DEPLOY unset" >&2
+  exit 1
+fi
+
+# 3. Deploy exactly the pushed commit.
+if [ "${SHIP_NO_DEPLOY:-0}" = 1 ]; then
+  echo "==> SHIP_NO_DEPLOY=1: not deployed"
+  exit 0
+fi
+if [ ! -f .vercel/project.json ]; then
+  echo "!! not linked to Vercel here (.vercel/project.json missing) — run once: vercel link --project landing_pages --scope adm-uiux" >&2
+  exit 1
+fi
+command -v vercel >/dev/null 2>&1 || { echo "!! vercel CLI not installed (npm i -g vercel)" >&2; exit 1; }
+export_dir="$(mktemp -d)"
+trap 'rm -rf "$LOCK" "$export_dir"' EXIT
+git archive HEAD | tar -x -C "$export_dir"
+cp -R .vercel "$export_dir/.vercel"
+echo "==> deploying $(git rev-parse --short HEAD) to production (a few minutes)…"
+log="$export_dir.log"
+if vercel --prod --yes --cwd "$export_dir" > "$log" 2>&1; then
+  grep -E 'Aliased|Production' "$log" | tail -2 | sed -E 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/^/     /'
+  echo "==> live"
+  rm -f "$log"
+else
+  echo "!! deploy failed — the commit is pushed; production still runs the previous deployment." >&2
+  tail -25 "$log" >&2
+  echo "   full log: $log" >&2
+  exit 1
+fi

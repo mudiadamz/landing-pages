@@ -36,10 +36,14 @@ Ringkasan yang paling sering dilanggar:
   Jangan di-merge ke `main` dan jangan di-checkout di folder ini. Isi `main` =
   `01e0fcf` (2026-09-21), commit terakhir sebelum percabangan itu — dipulihkan
   lewat commit `1b11420`, bukan force-push.
-- **Deploy: `vercel --prod`** dari folder ini (ter-link lewat
-  `.vercel/project.json`, di-gitignore). Yang diunggah adalah **working tree**,
-  bukan commit — jadi hanya saat tree bersih dari edit sesi lain. Integrasi Git
-  Vercel belum tersambung: **push ke `main` tidak men-deploy apa pun.**
+- **Deploy: otomatis oleh `scripts/ship.sh`** (sejak 2026-12-03, permintaan
+  Adam: "always vercel prod and push each done"). Ia men-deploy **ekspor bersih
+  dari commit yang baru di-push** (`git archive HEAD`) ke Vercel production —
+  bukan folder ini, yang bisa berisi edit setengah jadi sesi lain. Folder ter-link
+  lewat `.vercel/project.json` (di-gitignore). Integrasi Git Vercel belum
+  tersambung, jadi `git push` saja tidak men-deploy apa pun. Jangan menjalankan
+  `vercel --prod` dari folder ini dengan tangan selagi ada edit yang belum
+  di-commit.
 - **Skema Supabase** sudah sampai `20260919070000`. `20260921000000` (hapus tabel
   poker) **sengaja belum diterapkan** — jangan `pnpm db:push`/`supabase db push`
   tanpa keputusan Adam, karena itu yang akan menjalankannya. Migration baru
@@ -129,9 +133,10 @@ Beberapa sesi AI bisa bekerja di folder ini bersamaan: satu checkout, di `main`.
 - **Deploy: Vercel** — lihat "Branch, produksi, deploy" di atas. `NEXT_PUBLIC_*`
   disulih saat **build** — ganti nilainya di Vercel berarti deploy ulang.
 - **Selesai mengubah kode → `scripts/ship.sh "pesan" <path>...`**: commit file
-  yang disebut, lalu push ke `main` — tanpa diminta lagi tiap selesai
-  (permintaan Adam sejak 2026-09-22). Deploy tetap langkah sendiri
-  (`vercel --prod`) selama integrasi Git Vercel belum tersambung.
+  yang disebut, push ke `main`, lalu deploy commit itu ke produksi Vercel —
+  **tanpa diminta lagi tiap selesai** (push: permintaan Adam sejak 2026-09-22;
+  deploy prod: sejak 2026-12-03). `SHIP_NO_DEPLOY=1` hanya kalau Adam meminta
+  untuk tidak men-deploy.
 - **Author commit selalu Adam, bukan Claude.** Identitasnya di config git
   **repo ini**, diisi Adam sekali per mesin (`git config user.name mudiadamz` +
   `git config user.email <emailnya>`); `ship.sh` menolak commit tanpa itu.
