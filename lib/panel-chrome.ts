@@ -43,3 +43,20 @@ export function foldedGroupsCookie(folded: readonly string[]): string {
   const value = [...new Set(folded)].filter((g) => /^[a-z]{1,24}$/.test(g)).join(".");
   return `${PANEL_GROUPS_COOKIE}=${value}; path=/; max-age=${PANEL_SIDEBAR_MAX_AGE}; samesite=lax`;
 }
+
+/**
+ * Compact panel (2026-12-03, Adam: "more compact panel, so I can see everything
+ * on a single screen").
+ *
+ * On desktop the panel's root font size drops to 14px. Every Tailwind size is
+ * in rem, so this one rule shrinks text, padding, gaps, row heights and the
+ * sidebar together, in proportion — no page has to be touched. Emitted by the
+ * panel layout only, so storefronts keep 16px.
+ *
+ * Phones keep 16px on purpose: iOS zooms into any field whose text is under
+ * 16px when it gets focus, and a thumb needs the bigger targets anyway.
+ *
+ * The page-level density rules (big paddings and gaps) live in app/globals.css
+ * under [data-panel].
+ */
+export const PANEL_DENSITY_CSS = "@media (min-width:768px){html{font-size:87.5%}}";

@@ -1236,3 +1236,39 @@ a:hover .cat-tile .cat-icon { transform: scale(1.15) rotate(-7deg); }
 :where(input[type="checkbox"], input[type="radio"], input[type="range"], progress) {
   accent-color: var(--primary);
 }
+
+/* =========================================================================
+   Compact panel (2026-12-03). The base size drops to 14px on desktop
+   (lib/panel-chrome.ts → PANEL_DENSITY_CSS); these rein in the spacing that
+   was sized for a marketing page rather than a back office — the gaps between
+   sections, the insides of cards, and page titles. Desktop only, panel only
+   ([data-panel] is on the panel layout's root), unlayered so it beats the
+   Tailwind utilities it is shrinking.
+   ========================================================================= */
+@media (min-width: 768px) {
+  [data-panel] :is(.space-y-8) > :not(:last-child) { margin-block-end: 1.25rem; }
+  [data-panel] :is(.space-y-6) > :not(:last-child) { margin-block-end: 1rem; }
+  [data-panel] :is(.space-y-5) > :not(:last-child) { margin-block-end: 0.875rem; }
+
+  [data-panel] :is(.p-10, .sm\:p-12, .p-12) { padding: 1.5rem; }
+  [data-panel] :is(.p-8, .sm\:p-8) { padding: 1.25rem; }
+  [data-panel] :is(.p-6, .sm\:p-6) { padding: 1rem; }
+  [data-panel] :is(.p-5, .sm\:p-5) { padding: 0.875rem; }
+  [data-panel] :is(.px-6, .sm\:px-6) { padding-inline: 1rem; }
+  [data-panel] :is(.px-5) { padding-inline: 0.875rem; }
+  [data-panel] :is(.py-16, .sm\:py-16) { padding-block: 2.5rem; }
+  [data-panel] :is(.py-12) { padding-block: 2rem; }
+  [data-panel] :is(.py-8) { padding-block: 1.25rem; }
+  [data-panel] :is(.py-6) { padding-block: 1rem; }
+
+  [data-panel] :is(.mt-8) { margin-top: 1.25rem; }
+  [data-panel] :is(.mb-8) { margin-bottom: 1.25rem; }
+  [data-panel] :is(.mt-6) { margin-top: 1rem; }
+  [data-panel] :is(.mb-6, .sm\:mb-6) { margin-bottom: 1rem; }
+  [data-panel] :is(.gap-8) { gap: 1.25rem; }
+  [data-panel] :is(.gap-6) { gap: 1rem; }
+
+  /* Page titles: a heading, not a headline. */
+  [data-panel] main :is(h1, h2):is(.text-2xl, .sm\:text-2xl, .sm\:text-3xl) { font-size: 1.25rem; line-height: 1.75rem; }
+  [data-panel] main :is(h1, h2).text-xl { font-size: 1.125rem; line-height: 1.625rem; }
+}

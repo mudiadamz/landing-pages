@@ -7,6 +7,7 @@ import { getProfile, getAccessibleFeatures, canSellOnCurrentSite } from "@/lib/a
 import { getPublisherApplications } from "@/lib/actions/admin";
 import { getPanelPalette } from "@/lib/actions/site-settings";
 import { paletteCss, PANEL_SURFACE_CSS } from "@/lib/palette";
+import { PANEL_DENSITY_CSS } from "@/lib/panel-chrome";
 import { PanelSidebar } from "@/components/panel-sidebar";
 import { PanelTopbar } from "@/components/panel-topbar";
 import { PanelChrome } from "@/components/panel-chrome";
@@ -106,7 +107,7 @@ export default async function PanelLayout({
   return (
     <LocaleProvider locale={locale}>
     <PanelChrome defaultCollapsed={collapsed}>
-    <div className="min-h-screen bg-background text-foreground flex flex-col md:flex-row">
+    <div data-panel className="min-h-screen bg-background text-foreground flex flex-col md:flex-row">
       {/* Panel palette (/panel/appearance). Rendered here so it exists only on
           panel routes, but the selectors are :root / html.dark — dialogs portal
           to document.body, and a wrapper class would leave them uncoloured. */}
@@ -115,7 +116,7 @@ export default async function PanelLayout({
           on the canonical domain that style is on this page too — the admin UI
           should not inherit a storefront's page colour. */}
       <style
-        dangerouslySetInnerHTML={{ __html: paletteCss(palette) + PANEL_SURFACE_CSS }}
+        dangerouslySetInnerHTML={{ __html: paletteCss(palette) + PANEL_SURFACE_CSS + PANEL_DENSITY_CSS }}
       />
       <PanelSidebar
         accountType={profile?.account_type}
@@ -138,7 +139,9 @@ export default async function PanelLayout({
         />
         <EmailVerifyNotice />
         {user && !emailVerified && <EmailConfirmBanner email={user.email ?? null} />}
-        <main className="flex-1 min-w-0 max-w-5xl mx-auto w-full px-3 sm:px-6 py-6 sm:py-8 md:mx-0">
+        {/* Wide, not 5xl: the panel is tables and lists, and a 1000px column
+            left half of a big screen empty while the rows scrolled. */}
+        <main className="flex-1 min-w-0 max-w-screen-2xl mx-auto w-full px-3 sm:px-5 py-4 sm:py-5 md:mx-0">
           {children}
         </main>
       </div>
