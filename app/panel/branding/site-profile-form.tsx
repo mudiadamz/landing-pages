@@ -64,6 +64,8 @@ export function SiteProfileForm({
   const [pending, startTransition] = useTransition();
   const [draft, setDraft] = useState<SiteProfileInput>(initial);
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  /** What the last logo upload did about the other theme — shown under the cards. */
+  const [logoNote, setLogoNote] = useState<"dark" | "light" | "none" | null>(null);
 
   const set = <K extends keyof SiteProfileInput>(key: K, value: SiteProfileInput[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
@@ -171,7 +173,14 @@ export function SiteProfileForm({
               label={t("panel.logoHeader")}
               hint={t("sites.logoHint")}
               url={draft.logoUrl}
-              onChange={(url) => set("logoUrl", url)}
+              onChange={(url, extra) => {
+                set("logoUrl", url);
+                // A new logo replaces its dark version too: the generated one, or
+                // nothing when this logo reads on both themes. Removing the logo
+                // removes both.
+                set("logoUrlDark", extra?.darkUrl ?? "");
+                setLogoNote(url ? (extra?.generated ?? "none") : null);
+              }}
             />
             <BrandUpload
               kind="icon"
@@ -181,6 +190,29 @@ export function SiteProfileForm({
               onChange={(url) => set("iconUrl", url)}
             />
           </div>
+          {/* Smart logo: the dark-theme version, generated on upload when the logo
+              would not read on a dark background (lib/logo-variants.ts). Shown on
+              a dark surface, because that is the only place it has to work. */}
+          {draft.logoUrl && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <BrandUpload
+                kind="logo-dark"
+                label={t("panel.logoDark")}
+                hint={t("panel.logoDarkHint")}
+                url={draft.logoUrlDark}
+                onChange={(url) => {
+                  set("logoUrlDark", url);
+                  setLogoNote(null);
+                }}
+              />
+              <div className="self-center text-xs leading-relaxed text-[var(--muted)]">
+                {logoNote === "dark" && t("panel.logoNoteDark")}
+                {logoNote === "light" && t("panel.logoNoteLight")}
+                {logoNote === "none" && t("panel.logoNoteNone")}
+                {logoNote === null && (draft.logoUrlDark ? t("panel.logoNoteHasDark") : t("panel.logoNoteNone"))}
+              </div>
+            </div>
+          )}
           <p className="text-xs text-[var(--muted)]">
             Dikosongkan = pakai lambang ADM.UIUX. Perubahan ikon baru terlihat di tab
             setelah browser membuang cache favicon-nya — coba hard reload atau tab baru.
@@ -398,7 +430,7 @@ function BrandUpload({
   label: string;
   hint: string;
   url: string;
-  onChange: (url: string) => void;
+  onChange: (url: string, extra?: { darkUrl?: string | null; generated?: "dark" | "light" | null }) => void;
 }) {
   const t = useT();
   const [uploading, setUploading] = useState(false);
@@ -421,7 +453,7 @@ function BrandUpload({
         return;
       }
       setMeta({ name: file.name, size: file.size });
-      onChange(res.url);
+      onChange(res.url, { darkUrl: res.darkUrl ?? null, generated: res.generated ?? null });
     } finally {
       setUploading(false);
     }
@@ -446,6 +478,8 @@ function BrandUpload({
           <div
             className="mb-2 flex items-center justify-center rounded-lg border border-[var(--border)] p-3"
             style={{
+              // The dark logo is judged where it will live: on the dark surface.
+              ...(kind === "logo-dark" ? { backgroundColor: "#23231f" } : {}),
               backgroundImage:
                 "linear-gradient(45deg,rgba(128,128,128,.18) 25%,transparent 25%,transparent 75%,rgba(128,128,128,.18) 75%),linear-gradient(45deg,rgba(128,128,128,.18) 25%,transparent 25%,transparent 75%,rgba(128,128,128,.18) 75%)",
               backgroundSize: "12px 12px",

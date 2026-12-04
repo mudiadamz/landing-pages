@@ -33,6 +33,33 @@ export function SiteLogo({
   markClassName?: string;
   nameClassName?: string;
 }) {
+  if (brand.logoUrl && brand.logoDarkUrl) {
+    // Smart logo (lib/logo-variants.ts): one image per theme, swapped by the
+    // html.dark class in CSS, so toggling the theme swaps it with no script and
+    // no flash. The hidden one is display:none, which browsers do not
+    // lazy-decode into layout; both are small and cached after the first view.
+    return (
+      <>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={brand.logoUrl}
+          alt={brand.name}
+          width={200}
+          height={32}
+          className={`${imgClassName} object-contain dark:hidden ${className}`}
+        />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={brand.logoDarkUrl}
+          alt={brand.name}
+          width={200}
+          height={32}
+          className={`${imgClassName} hidden object-contain dark:block ${className}`}
+        />
+      </>
+    );
+  }
+
   if (brand.logoUrl) {
     return (
       // eslint-disable-next-line @next/next/no-img-element

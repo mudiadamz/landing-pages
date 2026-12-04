@@ -15,6 +15,7 @@ import { paletteFromKey } from "@/lib/palette";
 import { normalizeLocale } from "@/lib/i18n";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { brandMaxBytes, iconShapeError, readPngSize, sniffBrandImage } from "@/lib/site-brand";
+import { planLogoVariant, recolorForTheme } from "@/lib/logo-variants";
 import { readWebpHeader } from "@/lib/webp";
 
 // Site is deliberately NOT re-exported here. Every export of a "use server"
@@ -51,6 +52,8 @@ export type SiteProfileInput = {
   locale: string;
   /** Public URLs from uploadSiteBrandImage. Empty string clears back to the default. */
   logoUrl: string;
+  /** The dark-theme logo (generated on upload, or the owner's own). "" = none. */
+  logoUrlDark: string;
   iconUrl: string;
 };
 
@@ -140,12 +143,21 @@ export async function selectPanelSite(siteId: string): Promise<{ ok: boolean; er
  * leaves the old object behind, matching uploadPopupImage: an orphaned 8 KB file
  * is cheaper than a delete that races a page still serving the old URL.
  */
-export async function uploadSiteBrandImage(
-  form: FormData,
-): Promise<{ ok: boolean; url?: string; error?: string }> {
+export async function uploadSiteBrandImage(form: FormData): Promise<{
+  ok: boolean;
+  /** For kind "logo": the LIGHT-theme logo — the upload itself, or a variant of
+      it when the upload was drawn for dark backgrounds. */
+  url?: string;
+  /** For kind "logo": the DARK-theme logo, or null when one logo reads on both. */
+  darkUrl?: string | null;
+  /** Which theme got a generated variant, if any — so the form can say so. */
+  generated?: "dark" | "light" | null;
+  error?: string;
+}> {
   if (!(await requireAdmin())) return { ok: false, error: "Akses ditolak." };
 
-  const kind = form.get("kind") === "icon" ? "icon" : "logo";
+  const rawKind = form.get("kind");
+  const kind = rawKind === "icon" ? "icon" : rawKind === "logo-dark" ? "logo-dark" : "logo";
   const file = form.get("file");
   if (!(file instanceof File)) return { ok: false, error: "File tidak ditemukan." };
 
@@ -188,7 +200,56 @@ export async function uploadSiteBrandImage(
   }
 
   const { data } = admin.storage.from("landing-assets").getPublicUrl(path);
-  return { ok: true, url: data.publicUrl };
+  if (kind !== "logo") return { ok: true, url: data.publicUrl };
+
+  // Smart logo: make the other theme's version when this one would not read
+  // there. Best effort — a failure here costs the variant, never the upload.
+  try {
+    const variant = await makeThemeVariant(buf, sniffed.ext === "svg");
+    if (!variant) return { ok: true, url: data.publicUrl, darkUrl: null, generated: null };
+    const vPath = `sites/logo-${Date.now()}-${variant.theme}.png`;
+    const { error: vError } = await admin.storage
+      .from("landing-assets")
+      .upload(vPath, variant.png, { contentType: "image/png", upsert: false });
+    if (vError) throw vError;
+    const vUrl = admin.storage.from("landing-assets").getPublicUrl(vPath).data.publicUrl;
+    return variant.theme === "dark"
+      ? { ok: true, url: data.publicUrl, darkUrl: vUrl, generated: "dark" }
+      : // Drawn for dark backgrounds: it IS the dark logo, and the light one is made.
+        { ok: true, url: vUrl, darkUrl: data.publicUrl, generated: "light" };
+  } catch (e) {
+    console.error("logo variant error:", e);
+    return { ok: true, url: data.publicUrl, darkUrl: null, generated: null };
+  }
+}
+
+/**
+ * Measure a logo and, if a share of its ink would vanish on one theme, return a
+ * recoloured PNG for that theme (lib/logo-variants.ts decides and recolours;
+ * sharp only decodes and encodes). Rendered at 256 px tall — the header shows
+ * it at 28–32 px, so that is ample for any screen density, and it keeps the
+ * per-pixel pass small. SVG is rasterised for this: the variant is a PNG.
+ */
+async function makeThemeVariant(
+  buf: Buffer,
+  isSvg: boolean,
+): Promise<{ theme: "dark" | "light"; png: Buffer } | null> {
+  const sharp = (await import("sharp")).default;
+  const { data, info } = await sharp(buf, isSvg ? { density: 300 } : {})
+    .resize({ height: 256, fit: "inside", withoutEnlargement: !isSvg })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const rgba = { data: new Uint8Array(data), width: info.width, height: info.height };
+  const plan = planLogoVariant(rgba);
+  if (plan.variant === "none") return null;
+  const out = recolorForTheme(rgba, plan.variant);
+  const png = await sharp(Buffer.from(out.data), {
+    raw: { width: out.width, height: out.height, channels: 4 },
+  })
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+  return { theme: plan.variant, png };
 }
 
 /**
@@ -347,6 +408,8 @@ export async function updateSiteProfile(
       palette: paletteFromKey(input.palette).preset,
       locale: normalizeLocale(input.locale),
       logo_url: input.logoUrl?.trim() || null,
+      // No light logo, no dark one: the dark variant belongs to a logo.
+      logo_url_dark: (input.logoUrl?.trim() && input.logoUrlDark?.trim()) || null,
       icon_url: input.iconUrl?.trim() || null,
       updated_at: new Date().toISOString(),
     })

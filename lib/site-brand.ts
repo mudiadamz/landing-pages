@@ -20,6 +20,8 @@ import type { Locale } from "@/lib/i18n";
 export type SiteBrand = {
   name: string;
   logoUrl: string | null;
+  /** The logo on the DARK theme; null = logoUrl reads on both. */
+  logoDarkUrl: string | null;
   iconUrl: string | null;
   /**
    * The storefront's language, carried with its name and marks because it is
@@ -42,6 +44,7 @@ export function siteBrand(site: Site, locale: Locale = site.locale): SiteBrand {
   return {
     name: site.name?.trim() || DEFAULT_BRAND_NAME,
     logoUrl: site.logo_url?.trim() || null,
+    logoDarkUrl: site.logo_url_dark?.trim() || null,
     iconUrl: site.icon_url?.trim() || null,
     locale,
   };
@@ -91,7 +94,8 @@ export const BRAND_ICON_MIN_PX = 192;
 /** Small tolerance, so an export that is 512x513 isn't rejected for one pixel. */
 export const BRAND_ICON_SQUARE_TOLERANCE = 0.02;
 
-export type BrandImageKind = "logo" | "icon";
+/** "logo-dark": a dark-theme logo the owner uploads to replace the generated one. */
+export type BrandImageKind = "logo" | "logo-dark" | "icon";
 
 type Sniffed = { ext: string; contentType: string };
 

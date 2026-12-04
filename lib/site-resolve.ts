@@ -40,6 +40,9 @@ export type Site = {
   palette: string;
   /** Wide wordmark for the header. NULL = the ADM.UIUX mark. */
   logo_url: string | null;
+  /** The logo for the dark theme — generated on upload when logo_url would not
+      read on a dark background (lib/logo-variants.ts). NULL = logo_url for both. */
+  logo_url_dark: string | null;
   /** Square mark: browser tab, PWA, iOS home screen, bio avatar. NULL = default. */
   icon_url: string | null;
   is_canonical: boolean;
@@ -49,7 +52,7 @@ export type Site = {
 };
 
 const SITE_COLUMNS =
-  "id, host, name, tagline, description, category_ids, template, palette, logo_url, icon_url, is_canonical, active, locale";
+  "id, host, name, tagline, description, category_ids, template, palette, logo_url, logo_url_dark, icon_url, is_canonical, active, locale";
 
 /**
  * Used when lp_sites is empty or unreachable — a fresh database, or the migration
@@ -68,6 +71,7 @@ const FALLBACK_SITE: Site = {
   template: "default",
   palette: "forest",
   logo_url: null,
+  logo_url_dark: null,
   icon_url: null,
   is_canonical: true,
   active: true,

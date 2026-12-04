@@ -18,6 +18,7 @@ const SITE: Site = {
   template: "linkbio",
   palette: "forest",
   logo_url: null,
+  logo_url_dark: null,
   icon_url: null,
   is_canonical: false,
   active: true,

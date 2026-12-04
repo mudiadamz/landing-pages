@@ -69,6 +69,7 @@ export default async function BrandingPage() {
           palette: site.palette || "forest",
           locale: site.locale,
           logoUrl: site.logo_url ?? "",
+          logoUrlDark: site.logo_url_dark ?? "",
           iconUrl: site.icon_url ?? "",
         }}
         rootCategories={rootCategories}
