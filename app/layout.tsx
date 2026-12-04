@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { Suspense } from "react";
 import { getCustomJs, getTracking } from "@/lib/actions/site-settings";
-import { Geist, Geist_Mono, Roboto } from "next/font/google";
+import { Geist, Geist_Mono, Plus_Jakarta_Sans, Roboto } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
 import { RouteProgress } from "@/components/route-progress";
@@ -39,6 +39,17 @@ const geistMono = Geist_Mono({
 // classes ask for is real rather than faux-bold.
 const roboto = Roboto({
   variable: "--font-roboto",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+// Plus Jakarta Sans: the DISPLAY face of the public site (2026-12-05) — heavy,
+// geometric headlines in the spirit of kevinpowell.co (whose Satoshi is not on
+// Google Fonts; this is its closest free cousin, and was drawn in Jakarta).
+// Material 3 splits type into a "brand" font for display/headline roles and a
+// "plain" one for body/labels: this is the brand font, Roboto stays the plain.
+const jakarta = Plus_Jakarta_Sans({
+  variable: "--font-display",
   subsets: ["latin"],
   display: "swap",
 });
@@ -242,7 +253,7 @@ export default async function RootLayout({
         />
       </head>
       <body
-        className={`${roboto.variable} ${aumanDisplay.variable} ${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${roboto.variable} ${jakarta.variable} ${aumanDisplay.variable} ${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         {/* Per-storefront palette. In the BODY to match app/panel/layout.tsx, which
             puts the panel palette here so it lands after Next's hoisted stylesheet

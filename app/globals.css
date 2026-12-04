@@ -14,20 +14,22 @@
   /* Declare a light scheme so browsers (e.g. Android auto-dark) don't follow
      the device and force-darken the page. Dark is opt-in via html.dark only. */
   color-scheme: light;
-  /* Material Design 3 surfaces (2026-12-01): neutrals carrying a little of the
+  /* Material Design 3 surfaces (2026-12-01), on WARM neutrals since 2026-12-05
+     (off-white #f8f6f2 / charcoal #23231f, after kevinpowell.co — M3 allows
+     any neutral hue): neutrals carrying a little of the
      storefront's own primary, the way M3 derives "surface" from the source
      colour. --primary is set per site by paletteCss on this same element, so
      every palette gets its own tint with no per-palette table. Templates with a
      surface identity of their own (registry `surfaces`) still override these. */
-  --md-surface: color-mix(in srgb, var(--primary) 5%, #fdfcff);
-  --md-surface-card: color-mix(in srgb, var(--primary) 2%, #ffffff);
-  --md-outline-variant: color-mix(in srgb, var(--primary) 12%, #c9c5cd);
+  --md-surface: color-mix(in srgb, var(--primary) 4%, #f8f6f2);
+  --md-surface-card: color-mix(in srgb, var(--primary) 2%, #fffdfa);
+  --md-outline-variant: color-mix(in srgb, var(--primary) 10%, #d6d0c8);
   --background: var(--md-surface);
-  --foreground: #1b1b1f;
+  --foreground: #23231f;
   --card: var(--md-surface-card);
   /* Third mood colour; overridden per storefront by paletteCss. */
   --secondary: #c2410c;
-  --muted: #49454f;
+  --muted: #5e5952;
   --border: var(--md-outline-variant);
   /* An ORNAMENTAL rule, as opposed to --border, which is structural.
      Same value here so nothing changes for the templates that never think about
@@ -53,14 +55,14 @@
 
 html.dark {
   color-scheme: dark;
-  --md-surface: color-mix(in srgb, var(--primary) 7%, #111316);
-  --md-surface-card: color-mix(in srgb, var(--primary) 10%, #1b1c20);
-  --md-outline-variant: color-mix(in srgb, var(--primary) 14%, #46464f);
+  --md-surface: color-mix(in srgb, var(--primary) 5%, #23231f);
+  --md-surface-card: color-mix(in srgb, var(--primary) 7%, #2c2c28);
+  --md-outline-variant: color-mix(in srgb, var(--primary) 12%, #4a4a45);
   --background: var(--md-surface);
-  --foreground: #e4e2e6;
+  --foreground: #e6e3e0;
   --card: var(--md-surface-card);
   --secondary: #fb923c;
-  --muted: #c8c5ce;
+  --muted: #b5b0a8;
   --border: var(--md-outline-variant);
   --rule: var(--md-outline-variant);
   --ring: #3d8b6e;
@@ -1322,4 +1324,49 @@ a:hover .cat-tile .cat-icon { transform: scale(1.15) rotate(-7deg); }
   .md-linear-progress::after { animation: none; }
   .md-linear-progress { animation: md-linear-pulse 1.4s ease-in-out infinite alternate; }
   @keyframes md-linear-pulse { from { opacity: 0.35; } to { opacity: 1; } }
+}
+
+/* =========================================================================
+   Public site — after kevinpowell.co, on top of Material (2026-12-05).
+
+   What was taken from it, translated into M3 roles rather than copied:
+     - DISPLAY TYPE: heavy geometric headlines, tight tracking, fluid size
+       (clamp) — M3's "brand" font for display/headline (--font-display, Plus
+       Jakarta Sans); body and labels stay Roboto, M3's "plain" font.
+     - A CODE ACCENT: lowercase monospace for header/footer text links and the
+       filter chips, the way his nav reads like code.
+     - WARM NEUTRALS: the off-white / charcoal surfaces in :root above.
+   Material's shapes, states, fields and elevation are untouched.
+
+   PUBLIC ONLY: everything is :not([data-panel] *), so the back office keeps
+   plain M3. Headings that pick a face on purpose (Auman in pustaka/mbahgpt),
+   reading surfaces (EPUB, legal prose) and chat markdown ([data-md]) are left
+   alone.
+   ========================================================================= */
+:where(h1, h2, h3):not([data-panel] *, .epub-surface *, .page-prose *, [data-md], [class*="font-auman"], [class*="font-mono"]) {
+  font-family: var(--font-display), var(--font-roboto), system-ui, sans-serif;
+  letter-spacing: -0.025em;
+}
+:where(h1):not([data-panel] *, .epub-surface *, .page-prose *, [data-md], [class*="font-auman"]) {
+  font-weight: 800;
+  line-height: 1.08;
+}
+/* Fluid, like his type scale: grows with the viewport instead of jumping at
+   breakpoints. Only page titles of ordinary size — a hero already set at
+   4xl and up keeps its own size. */
+:where(h1):not([data-panel] *, .epub-surface *, .page-prose *, [data-md], [class*="font-auman"], [class*="text-4xl"], [class*="text-5xl"], [class*="text-6xl"], [class*="text-7xl"]) {
+  font-size: clamp(1.75rem, 1.15rem + 2.6vw, 2.875rem);
+}
+:where(h2):not([data-panel] *, .epub-surface *, .page-prose *, [data-md], [class*="font-auman"]) {
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+/* The code accent. Text-only links in the site header and footer (a link with
+   an icon or a logo image keeps its look) and the homepage filter chips. */
+:is(header, footer):not([data-panel] *) a:not(:has(svg, img)),
+[data-template] nav a[aria-pressed] {
+  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-transform: lowercase;
+  letter-spacing: 0;
 }

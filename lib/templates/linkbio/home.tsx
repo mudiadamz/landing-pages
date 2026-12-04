@@ -114,12 +114,20 @@ export function LinkbioHome({
           {showFounder && founder.photoUrl ? (
             /* Plain <img>: the photo can be a local path or an uploaded URL,
                and next/image would need every storage host configured. */
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={founder.photoUrl}
-              alt={founder.name}
-              className="h-24 w-24 rounded-full object-cover"
-            />
+            <span
+              // The portrait on a ring of the storefront's own gradient — primary
+              // into secondary — after kevinpowell.co's photo on its brand
+              // gradient. The inner ring is the page colour, so the photo reads
+              // as sitting IN the gradient rather than bordered by it.
+              className="rounded-full bg-[linear-gradient(135deg,var(--primary),var(--secondary))] p-1 shadow-md"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={founder.photoUrl}
+                alt={founder.name}
+                className="h-24 w-24 rounded-full object-cover ring-4 ring-[var(--background)] sm:h-28 sm:w-28"
+              />
+            </span>
           ) : (
             <BrandAvatar brand={siteBrand(site, locale)} />
           )}
@@ -128,7 +136,7 @@ export function LinkbioHome({
             {showFounder && founder.verified && <VerifiedBadge className="h-5 w-5 sm:h-6 sm:w-6" locale={locale} />}
           </h1>
           {(showFounder ? founder.role : site.tagline) && (
-            <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-[var(--muted)]">
+            <p className="mt-2 max-w-md text-base leading-relaxed text-[var(--muted)] sm:text-lg">
               {showFounder ? founder.role : site.tagline}
             </p>
           )}

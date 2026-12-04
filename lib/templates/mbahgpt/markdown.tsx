@@ -319,7 +319,7 @@ function parseBlocks(text: string, platform: Platform | null): ReactNode[] {
       const size = ["text-xl", "text-lg", "text-base", "text-sm", "text-sm", "text-sm"][level - 1];
       const Tag = (`h${level}` as unknown) as "h1";
       out.push(
-        <Tag key={key++} className={`mt-6 mb-2 font-semibold tracking-tight first:mt-0 ${size}`}>
+        <Tag key={key++} data-md="" className={`mt-6 mb-2 font-semibold tracking-tight first:mt-0 ${size}`}>
           {inline(heading[2], platform)}
         </Tag>,
       );
