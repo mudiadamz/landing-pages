@@ -119,13 +119,13 @@ export function LinkbioHome({
               // into secondary — after kevinpowell.co's photo on its brand
               // gradient. The inner ring is the page colour, so the photo reads
               // as sitting IN the gradient rather than bordered by it.
-              className="rounded-full bg-[linear-gradient(135deg,var(--primary),var(--secondary))] p-1 shadow-md"
+              className="inline-flex rounded-full bg-[linear-gradient(135deg,var(--primary),var(--secondary))] p-[5px] shadow-md"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={founder.photoUrl}
                 alt={founder.name}
-                className="h-24 w-24 rounded-full object-cover ring-4 ring-[var(--background)] sm:h-28 sm:w-28"
+                className="h-24 w-24 rounded-full object-cover ring-[3px] ring-[var(--background)] sm:h-28 sm:w-28"
               />
             </span>
           ) : (
