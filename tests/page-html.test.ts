@@ -43,4 +43,18 @@ describe("sanitizePageHtml", () => {
     expect(sanitizePageHtml("")).toBe("");
     expect(sanitizePageHtml("x".repeat(300_000)).length).toBeLessThanOrEqual(200_000);
   });
+
+  it("drops the colours and fonts that come along with pasted text", () => {
+    // Pasted from a chat app in dark mode: white text, its font, its size.
+    const pasted =
+      '<div style="font-size: medium; caret-color: rgb(255, 255, 255); color: rgb(255, 255, 255);"><p style="color:#fff;background-color:#111">teks</p></div>';
+    expect(sanitizePageHtml(pasted)).toBe("<div><p>teks</p></div>");
+  });
+
+  it("keeps the styles that are layout, not theme", () => {
+    expect(sanitizePageHtml('<p style="text-align: center; color: red">x</p>')).toBe(
+      '<p style="text-align: center">x</p>',
+    );
+    expect(sanitizePageHtml("<img style='width: 50%' src='a.png'>")).toBe("<img style='width: 50%' src='a.png'>");
+  });
 });

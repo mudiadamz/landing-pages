@@ -1370,3 +1370,20 @@ a:hover .cat-tile .cat-icon { transform: scale(1.15) rotate(-7deg); }
   text-transform: lowercase;
   letter-spacing: 0;
 }
+
+/* Pasted look, neutralised (2026-12-05). Text copied from another page carries
+   that page's colours and fonts as inline styles — from a chat app in dark mode
+   that is `color: rgb(255,255,255)` on every line, white on a light storefront.
+   lib/page-html.ts now strips those on save; this covers what was saved before,
+   and the editor surface, where white-on-white is equally unreadable while
+   writing. !important because it has to beat an inline style attribute. The
+   editor has no colour or font tools, so no deliberate choice is lost. */
+:is(.page-prose, .page-editor) [style] {
+  color: inherit !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  caret-color: auto !important;
+  -webkit-text-fill-color: currentColor !important;
+  font-family: inherit !important;
+  font-size: inherit !important;
+}
