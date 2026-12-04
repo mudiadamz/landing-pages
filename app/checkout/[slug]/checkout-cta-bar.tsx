@@ -17,7 +17,8 @@ import { useEffect, useState } from "react";
  * payment control on the page.
  *
  * It hides once that block is on screen — two buy buttons visible at once is
- * just noise, and the real one is the better target.
+ * just noise, and the real one is the better target — and once the page footer
+ * is, so it never sits on top of the footer's links.
  */
 export function CheckoutCtaBar({
   slug,
@@ -32,6 +33,7 @@ export function CheckoutCtaBar({
   aboveBottomNav: boolean;
 }) {
   const [atCta, setAtCta] = useState(false);
+  const [atFooter, setAtFooter] = useState(false);
 
   // Watch the real CTA block; while it is visible this bar steps aside.
   useEffect(() => {
@@ -44,6 +46,21 @@ export function CheckoutCtaBar({
     io.observe(target);
     return () => io.disconnect();
   }, []);
+
+  // …and the same once the page footer comes into view. The footer sits BELOW
+  // the real CTA, so at the bottom of the page the bar used to come back and
+  // cover the footer's links (2026-12-05). A visitor down there is looking for
+  // those links; the buy button is one short scroll up.
+  useEffect(() => {
+    const footers = document.querySelectorAll("footer");
+    const footer = footers[footers.length - 1];
+    if (!footer) return;
+    const io = new IntersectionObserver(([entry]) => setAtFooter(entry.isIntersecting));
+    io.observe(footer);
+    return () => io.disconnect();
+  }, []);
+
+  const hidden = atCta || atFooter;
 
   function goToPay() {
     const target = document.getElementById(CHECKOUT_CTA_ID);
@@ -61,8 +78,9 @@ export function CheckoutCtaBar({
 
   return (
     <div
+      inert={hidden}
       className={`fixed inset-x-0 z-40 transition-[opacity,transform] duration-200 ${
-        atCta ? "pointer-events-none translate-y-3 opacity-0" : "opacity-100"
+        hidden ? "pointer-events-none translate-y-3 opacity-0" : "opacity-100"
       } ${aboveBottomNav ? "bottom-[4.5rem] md:bottom-0" : "bottom-0"}`}
     >
       <div className="mx-auto flex max-w-3xl items-center gap-2 border-t border-[var(--border)] bg-[var(--card)]/95 px-3 py-2.5 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] backdrop-blur-xl pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:rounded-t-2xl sm:border sm:px-4">
