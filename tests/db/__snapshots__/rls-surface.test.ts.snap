@@ -331,6 +331,14 @@ exports[`permukaan keamanan > setiap policy di tabel lp_ dan storage.objects 1`]
   {
     "check": "",
     "cmd": "SELECT",
+    "policyname": "Public can read published posts",
+    "roles": "public",
+    "tablename": "lp_posts",
+    "using": "(published = true)",
+  },
+  {
+    "check": "",
+    "cmd": "SELECT",
     "policyname": "owner reads product events",
     "roles": "public",
     "tablename": "lp_product_events",

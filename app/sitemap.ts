@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { getLegalContent, getHiringContent } from "@/lib/actions/site-settings";
 import { getCategories, getLandingPagesForHomepage } from "@/lib/actions/landing-pages";
 import { currentOrigin, currentSite } from "@/lib/site-resolve";
+import { getPostsForSitemap } from "@/lib/actions/posts";
 
 /**
  * One sitemap per domain. Reading the host makes this dynamic rather than built
@@ -81,5 +82,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
-  return [...staticRoutes, ...categoryRoutes, ...productRoutes];
+  // The blog, once it has anything in it — an empty /blog is not worth a crawl.
+  const posts = await getPostsForSitemap();
+  const blogRoutes: MetadataRoute.Sitemap = posts.length
+    ? [
+        { url: `${base}/blog`, lastModified: now, changeFrequency: "weekly", priority: 0.6 },
+        ...posts.map((p) => ({
+          url: `${base}/blog/${p.slug}`,
+          lastModified: new Date(p.updated_at),
+          changeFrequency: "monthly" as const,
+          priority: 0.5,
+        })),
+      ]
+    : [];
+
+  return [...staticRoutes, ...categoryRoutes, ...productRoutes, ...blogRoutes];
 }

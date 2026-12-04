@@ -127,7 +127,8 @@ const navGroups: NavGroup[] = [
     items: [
       { href: "/panel/hero", labelKey: "panel.navHero", icon: HeroIcon, feature: "hero", keywords: ["banner", "header", "judul", "headline", "beranda"] },
       { href: "/panel/content", labelKey: "panel.navContent", icon: DocIcon, feature: "content", keywords: ["homepage", "teks", "copy", "faq"] },
-      { href: "/panel/pages", labelKey: "panel.navPages", icon: PageIcon, adminOnly: true, keywords: ["page", "artikel", "blog"] },
+      { href: "/panel/blog", labelKey: "panel.navBlog", icon: DocIcon, adminOnly: true, keywords: ["blog", "artikel", "tulisan", "post", "berita", "article"] },
+      { href: "/panel/pages", labelKey: "panel.navPages", icon: PageIcon, adminOnly: true, keywords: ["page", "tentang", "about"] },
       // Beside Halaman: same job, different surface — those slugs are yours, these
       // three pages have fixed URLs.
       { href: "/panel/legal", labelKey: "panel.navLegal", icon: DocIcon, feature: "legal", keywords: ["privacy", "privasi", "terms", "syarat", "ketentuan", "refund", "kebijakan"] },

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { hasPublishedPosts } from "@/lib/actions/posts";
 import { currentSite } from "@/lib/site-resolve";
 import { SiteLogo } from "@/components/site-logo";
 import { ThemeSwitch } from "@/components/theme-switch";
@@ -48,7 +49,7 @@ export function MbahgptHeader({ user, brand }: ChromeProps) {
 
 /** One line. A tool has a colophon, not a sitemap. */
 export async function MbahgptFooter() {
-  const [site, locale] = await Promise.all([currentSite(), requestLocale()]);
+  const [site, locale, hasBlog] = await Promise.all([currentSite(), requestLocale(), hasPublishedPosts()]);
   const t = translator(locale);
   return (
     <footer className="mt-10 shrink-0 border-t border-[var(--border)]">
@@ -59,6 +60,11 @@ export async function MbahgptFooter() {
         <Link href="/" className="transition-colors hover:text-foreground">
           {t("chat.nav")}
         </Link>
+        {hasBlog && (
+          <Link href="/blog" className="transition-colors hover:text-foreground">
+            {t("nav.blog")}
+          </Link>
+        )}
         <Link href="/privacy" className="transition-colors hover:text-foreground">
           {t("nav.privacy")}
         </Link>

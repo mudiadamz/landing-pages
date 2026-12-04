@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { hasPublishedPosts } from "@/lib/actions/posts";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import { createClient } from "@/lib/supabase/server";
 import { currentSite } from "@/lib/site-resolve";
@@ -18,10 +19,11 @@ import { t } from "@/lib/i18n";
  * on every domain.
  */
 export async function PustakaFooter() {
-  const [site, supabase, locale] = await Promise.all([
+  const [site, supabase, locale, hasBlog] = await Promise.all([
     currentSite(),
     createClient(),
     requestLocale(),
+    hasPublishedPosts(),
   ]);
   const {
     data: { user },
@@ -30,6 +32,8 @@ export async function PustakaFooter() {
   const links: [string, string][] = [
     ["/", "Beranda"],
     ["/categories", "Semua kategori"],
+    // Only once something is published — a link to an empty blog is a dead end.
+    ...(hasBlog ? ([["/blog", "Blog"]] as [string, string][]) : []),
     ["/about", "Tentang"],
     ["/contact", "Kontak"],
     ["/privacy", "Privasi"],

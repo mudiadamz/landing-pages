@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { SocialLinks } from "@/components/social-links";
 import { getSocialUrls, getHiringContent } from "@/lib/actions/site-settings";
+import { hasPublishedPosts } from "@/lib/actions/posts";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import { createClient } from "@/lib/supabase/server";
 import { getSiteContent } from "@/lib/actions/site-settings";
@@ -19,13 +20,14 @@ import { t } from "@/lib/i18n";
  * there is no client boundary forcing the brand through props.
  */
 export async function SiteFooter() {
-  const [content, supabase, site, socialUrls, locale, hiring] = await Promise.all([
+  const [content, supabase, site, socialUrls, locale, hiring, hasBlog] = await Promise.all([
     getSiteContent(),
     createClient(),
     currentSite(),
     getSocialUrls(),
     requestLocale(),
     getHiringContent(),
+    hasPublishedPosts(),
   ]);
   const {
     data: { user },
@@ -59,6 +61,12 @@ export async function SiteFooter() {
             <Link href="/" className="inline-block py-1 text-[var(--muted)] hover:text-foreground active:scale-[0.98] active:opacity-80 transition-all duration-150">
               {t("nav.home", {}, locale)}
             </Link>
+            {/* Only once something is published — like Hiring below. */}
+            {hasBlog && (
+              <Link href="/blog" className="inline-block py-1 text-[var(--muted)] hover:text-foreground active:scale-[0.98] active:opacity-80 transition-all duration-150">
+                {t("nav.blog", {}, locale)}
+              </Link>
+            )}
             <Link href="/about" className="inline-block py-1 text-[var(--muted)] hover:text-foreground active:scale-[0.98] active:opacity-80 transition-all duration-150">
               {t("nav.about", {}, locale)}
             </Link>

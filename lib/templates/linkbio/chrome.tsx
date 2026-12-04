@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { currentSite } from "@/lib/site-resolve";
 import { getPublishedPages } from "@/lib/actions/pages";
+import { hasPublishedPosts } from "@/lib/actions/posts";
 import { SiteLogo } from "@/components/site-logo";
 import type { ChromeProps } from "../registry";
 import { translator } from "@/lib/i18n";
@@ -45,10 +46,11 @@ export function LinkbioHeader({ user, brand }: ChromeProps) {
 
 /** One line. A link-in-bio page has a colophon, not a sitemap. */
 export async function LinkbioFooter() {
-  const [site, pages, locale] = await Promise.all([
+  const [site, pages, locale, hasBlog] = await Promise.all([
     currentSite(),
     getPublishedPages(),
     requestLocale(),
+    hasPublishedPosts(),
   ]);
   const t = translator(locale);
   return (
@@ -57,7 +59,19 @@ export async function LinkbioFooter() {
         <span>
           © {new Date().getFullYear()} {site.name}
         </span>
-        {/* Tentang and Kontak first: they are what a visitor is looking for,
+        {/* Home first: on a secondary page (a post, a category, a legal page)
+            the footer is often where a visitor looks for the way back. */}
+        <Link href="/" className="transition-colors hover:text-foreground">
+          {t("nav.home")}
+        </Link>
+        {/* Only once something is published — a link to an empty blog is a
+            dead end. */}
+        {hasBlog && (
+          <Link href="/blog" className="transition-colors hover:text-foreground">
+            {t("nav.blog")}
+          </Link>
+        )}
+        {/* Tentang and Kontak next: they are what a visitor is looking for,
             and the legal three are what they are required to be able to find. */}
         <Link href="/about" className="transition-colors hover:text-foreground">
           {t("nav.about")}

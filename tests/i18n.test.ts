@@ -173,6 +173,11 @@ describe("dictionary integrity", () => {
     // Two different preference screens; neither should move when the other is
     // reworded.
     Tema: ["panel.themeLabel", "chat.theme"],
+    // The footer link, the blog page's heading, and the panel menu entry —
+    // the same loanword in Indonesian, three places a wording may diverge.
+    Blog: ["blog.title", "nav.blog", "panel.navBlog"],
+    // A post's excerpt field vs the analytics overview tab.
+    Ringkasan: ["analytics.tabOverview", "panel.excerpt"],
   };
 
   it("has no UNDECLARED duplicate values", () => {

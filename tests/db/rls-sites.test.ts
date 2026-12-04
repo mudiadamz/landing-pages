@@ -152,6 +152,34 @@ describe("lp_pages — halaman editorial", () => {
   });
 });
 
+describe("lp_posts — blog", () => {
+  it("yang terbit terbaca siapa pun; draft tidak; tidak ada yang menulis lewat API", async () => {
+    const site = await makeSite();
+    await sql(
+      "insert into lp_posts (site_id, slug, title, published, published_at) values ($1, 'halo', 'Halo', true, now()), ($1, 'draft', 'Draft', false, null)",
+      [site],
+    );
+    const { rows } = await as("anon", () =>
+      sql<{ slug: string }>("select slug from lp_posts where site_id = $1 order by slug", [site]),
+    );
+    expect(rows.map((r) => r.slug)).toEqual(["halo"]);
+    // Not even a Company account writes through the API: the panel writes with
+    // the service role behind requireAdmin (lib/actions/posts.ts).
+    const company = await makeUser({ accountType: "company" });
+    await denied(() =>
+      as({ uid: company }, () =>
+        sql("insert into lp_posts (site_id, slug, title) values ($1, 'x', 'x')", [site]),
+      ),
+    );
+    // With no UPDATE policy, RLS filters every row out: the statement runs and
+    // changes nothing (it does not raise, unlike the insert above).
+    const upd = await as({ uid: company }, () =>
+      sql("update lp_posts set title = 'y' where site_id = $1 returning id", [site]),
+    );
+    expect(upd.rowCount).toBe(0);
+  });
+});
+
 describe("lp_site_members & lp_site_agents — keanggotaan", () => {
   // The seller check (lp_can_sell) and the site manager check both read these
   // tables. A user who could write their own row here could make themselves a
