@@ -1387,3 +1387,14 @@ a:hover .cat-tile .cat-icon { transform: scale(1.15) rotate(-7deg); }
   font-family: inherit !important;
   font-size: inherit !important;
 }
+
+/* No sideways scrolling, whatever sticks out (2026-12-05: horizontal overflow
+   reported on mobile checkout, not reproducible in Chrome at 320–390px — so the
+   page refuses it instead of chasing one element at a time). `clip`, not
+   `hidden`: hidden would turn body into a scroll container and break every
+   position: sticky header; clip only cuts what is past the edge. Set on body,
+   it propagates to the viewport. Content meant to scroll sideways (tables,
+   galleries) already does so inside its own overflow-x-auto box. */
+body {
+  overflow-x: clip;
+}
