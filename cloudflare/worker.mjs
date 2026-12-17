@@ -10,6 +10,7 @@
  */
 import openNext from "../.open-next/worker.js";
 import { withTrustedProxyHeaders } from "./proxy-headers.mjs";
+import { wwwRedirect } from "./www-redirect.mjs";
 
 // Durable Object classes the generated worker declares; unused by our config
 // (open-next.config.ts), re-exported because wrangler expects the entry to
@@ -27,7 +28,7 @@ const worker = {
    * @param {unknown} ctx
    */
   fetch(request, env, ctx) {
-    return openNext.fetch(withTrustedProxyHeaders(request), env, ctx);
+    return wwwRedirect(request) ?? openNext.fetch(withTrustedProxyHeaders(request), env, ctx);
   },
 };
 

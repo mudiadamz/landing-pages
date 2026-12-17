@@ -8,6 +8,17 @@
   "name": "landing-pages",
   "account_id": "da27387f199b569a4a6216cdc58a8d1d",
   "main": "cloudflare/worker.mjs",
+
+  // Production traffic. Routes, not custom domains: the zone's proxied records
+  // still name Vercel as origin, so deleting a route here sends that host straight
+  // back to Vercel — the rollback, for as long as the Vercel project exists.
+  // www is answered by the Worker itself with a redirect (cloudflare/www-redirect.mjs).
+  "routes": [
+    { "pattern": "admuiux.com/*", "zone_name": "admuiux.com" },
+    { "pattern": "www.admuiux.com/*", "zone_name": "admuiux.com" }
+  ],
+  // The pre-cutover URL; kept for testing a build without touching production.
+  "workers_dev": true,
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
 
