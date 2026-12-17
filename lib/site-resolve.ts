@@ -134,24 +134,34 @@ const readCanonicalSite = unstable_cache(
   { revalidate: 60, tags: ["sites"] },
 );
 
-/** Swallows the throw at the edge, where it can't be written to the cache. */
-async function safeSiteByHost(host: string): Promise<Site | null> {
+/*
+ * Swallow the throw at the edge, where it can't be written to the cache.
+ *
+ * React cache() on top of unstable_cache: one read per request. A single page asks
+ * for the current site from dozens of places (layout, header, every card, metadata),
+ * and on Cloudflare Workers each unstable_cache hit is a round trip to the cache
+ * store — an R2 read plus a D1 tag check — not a memory read as on Vercel. Measured
+ * on the home page: 52 cache reads for 15 distinct entries, two of them (these) read
+ * 19 times each. Keyed by argument only, so an MCP call that switches storefront
+ * (actingSite) still gets the right one.
+ */
+const safeSiteByHost = cache(async (host: string): Promise<Site | null> => {
   try {
     return await readSiteByHost(host);
   } catch (e) {
     console.error("site-resolve:", e);
     return null;
   }
-}
+});
 
-async function safeCanonicalSite(): Promise<Site | null> {
+const safeCanonicalSite = cache(async (): Promise<Site | null> => {
   try {
     return await readCanonicalSite();
   } catch (e) {
     console.error("site-resolve:", e);
     return null;
   }
-}
+});
 
 /** The host this request arrived on. Caddy forwards the real one (X-Forwarded-Host). */
 export async function currentHost(): Promise<string> {
