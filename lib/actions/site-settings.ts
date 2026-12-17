@@ -19,6 +19,13 @@ import {
   tawkEnabled,
   type TrackingConfig,
 } from "@/lib/tracking-config";
+import { normalizeWhatsappMessage, normalizeWhatsappPhone } from "@/lib/whatsapp-config";
+import { sealPhone } from "@/lib/whatsapp-secret";
+import {
+  WHATSAPP_CACHE_TAG,
+  WHATSAPP_SETTINGS_KEY,
+  type StoredWhatsapp,
+} from "@/lib/whatsapp-store";
 import { DEFAULT_PALETTE, normalizePalette, type PaletteConfig } from "@/lib/palette";
 import {
   DEFAULT_PLAN_META,
@@ -683,6 +690,46 @@ export async function updateTracking(
     return { ok: false, error: "Gagal menyimpan." };
   }
   updateTag("tracking-config");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/* Floating WhatsApp button (/panel/tracking). The number is sealed before it is
+ * stored — lp_site_settings is publicly readable — and there is deliberately no
+ * reader here: see lib/whatsapp-store.ts for why. */
+export async function updateWhatsapp(
+  input: { phone: string; message: string },
+  siteId?: string,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!(await requireSiteAdmin(siteId))) return { ok: false, error: "Akses ditolak." };
+
+  const phone = normalizeWhatsappPhone(input.phone);
+  if (input.phone?.trim() && !phone) {
+    return { ok: false, error: "Nomor WhatsApp tidak valid. Contoh: 081234567890 atau +6281234567890." };
+  }
+  const sealed = phone ? sealPhone(phone) : "";
+  if (sealed === null) {
+    // Never fall back to storing it in the clear: the row is public.
+    return { ok: false, error: "Server belum punya kunci untuk menyimpan nomor dengan aman." };
+  }
+
+  const value: StoredWhatsapp = { phone: sealed, message: normalizeWhatsappMessage(input.message) };
+  const supabase = await createClient();
+  const { error } = await supabase.from("lp_site_settings").upsert(
+    {
+      site_id: siteId ?? (await currentSiteId()),
+      key: WHATSAPP_SETTINGS_KEY,
+      value: JSON.stringify(value),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "site_id,key" },
+  );
+
+  if (error) {
+    console.error("updateWhatsapp error:", error.message);
+    return { ok: false, error: "Gagal menyimpan." };
+  }
+  updateTag(WHATSAPP_CACHE_TAG);
   revalidatePath("/", "layout");
   return { ok: true };
 }

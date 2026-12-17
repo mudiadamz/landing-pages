@@ -4,6 +4,10 @@ import { getTracking } from "@/lib/actions/site-settings";
 import { editingSite } from "@/lib/site-resolve";
 import { PanelSiteFilter } from "@/components/panel-site-filter";
 import { TrackingForm } from "./tracking-form";
+import { WhatsappForm } from "./whatsapp-form";
+import { readStoredWhatsapp } from "@/lib/whatsapp-store";
+import { openPhone } from "@/lib/whatsapp-secret";
+import { displayWhatsappPhone } from "@/lib/whatsapp-config";
 import { PanelPageHeader } from "@/components/panel-page-header";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
@@ -15,7 +19,10 @@ export default async function TrackingPage() {
   if (!(await requireSiteAdmin())) redirect("/panel");
 
   const site = await editingSite();
-  const tracking = await getTracking(site.id);
+  const [tracking, whatsapp] = await Promise.all([
+    getTracking(site.id),
+    readStoredWhatsapp(site.id),
+  ]);
   const fromEnv = !!process.env.NEXT_PUBLIC_GTM_ID;
 
   return (
@@ -45,6 +52,17 @@ export default async function TrackingPage() {
             {t("panel.gtmEnvAfter")}
           </p>
         )}
+      </div>
+
+      <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-sm">
+        <h2 className="text-base font-semibold">{t("panel.waHeading")}</h2>
+        <p className="mb-4 mt-1 text-sm text-[var(--muted)]">{t("panel.waIntro")}</p>
+        <WhatsappForm
+          key={site.id}
+          initialPhone={displayWhatsappPhone(openPhone(whatsapp.phone))}
+          initialMessage={whatsapp.message}
+          siteId={site.id}
+        />
       </div>
     </div>
   );

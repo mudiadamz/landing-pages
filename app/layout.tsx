@@ -10,11 +10,16 @@ import { CustomJsInjector } from "@/components/custom-js-injector";
 import { JsonLd } from "@/components/json-ld";
 import { MarketingScripts } from "@/components/marketing-scripts";
 import { TawkChat } from "@/components/tawk-chat";
+import { WhatsappButton } from "@/components/whatsapp-button";
+import { tawkEnabled } from "@/lib/tracking-config";
+import { issueClickToken, openPhone } from "@/lib/whatsapp-secret";
+import { readStoredWhatsapp } from "@/lib/whatsapp-store";
+import { translator } from "@/lib/i18n";
 import { PwaRegister } from "@/components/pwa-register";
 import { SessionTracker } from "@/components/session-tracker";
 import { GtmScripts } from "@/components/gtm-scripts";
 import { IOS_SPLASH_TARGETS, splashMedia, splashUrl } from "@/lib/ios-splash";
-import { currentOrigin, currentSite, type Site } from "@/lib/site-resolve";
+import { currentOrigin, currentSite, currentSiteId, type Site } from "@/lib/site-resolve";
 import { requestLocale } from "@/lib/i18n/request";
 import { LocaleProvider } from "@/lib/i18n/client";
 import { resolveTemplate } from "@/lib/templates/registry";
@@ -147,7 +152,16 @@ function siteIcons(site: Site, look: SiteAppearance): Metadata["icons"] {
  * first byte.
  */
 async function DeferredScripts({ fullscreenHome }: { fullscreenHome: boolean }) {
-  const [customJs, tracking] = await Promise.all([getCustomJs(), getTracking()]);
+  const [customJs, tracking, siteId, locale] = await Promise.all([
+    getCustomJs(),
+    getTracking(),
+    currentSiteId(),
+    requestLocale(),
+  ]);
+  // The number is opened here only to ask "is there one that still opens?" — it
+  // is never passed down. The button gets a click token and nothing else.
+  const whatsappOn = !!openPhone((await readStoredWhatsapp(siteId)).phone);
+  const t = translator(locale);
   return (
     <>
       <GtmScripts gtmId={tracking.gtmId} />
@@ -159,6 +173,19 @@ async function DeferredScripts({ fullscreenHome }: { fullscreenHome: boolean }) 
         widgetId={tracking.tawkWidgetId}
         fullscreenHome={fullscreenHome}
       />
+      {whatsappOn ? (
+        <WhatsappButton
+          token={issueClickToken(siteId)}
+          side={tawkEnabled(tracking) ? "left" : "right"}
+          fullscreenHome={fullscreenHome}
+          text={{
+            label: t("whatsapp.buttonLabel"),
+            stale: t("whatsapp.errorStale"),
+            rate: t("whatsapp.errorRate"),
+            failed: t("whatsapp.errorFailed"),
+          }}
+        />
+      ) : null}
       {customJs ? <CustomJsInjector script={customJs} /> : null}
     </>
   );
