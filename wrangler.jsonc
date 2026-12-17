@@ -20,13 +20,11 @@
   "r2_buckets": [
     { "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "landing-pages-cache" }
   ],
-  "d1_databases": [
-    {
-      "binding": "NEXT_TAG_CACHE_D1",
-      "database_name": "landing-pages-tag-cache",
-      "database_id": "fc31f04f-bd96-469f-8b83-8ee0c58f5b32"
-    }
-  ],
+  // Tag cache (open-next.config.ts). The class is exported by cloudflare/worker.mjs.
+  "durable_objects": {
+    "bindings": [{ "name": "NEXT_TAG_CACHE_DO_SHARDED", "class_name": "DOShardedTagCache" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DOShardedTagCache"] }],
 
   // next/image: product thumbnails come from Supabase Storage (remotePatterns in
   // next.config.ts). Without this binding /_next/image has nothing to resize with.
