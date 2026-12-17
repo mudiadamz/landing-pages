@@ -34,8 +34,12 @@ Ringkasan yang paling sering dilanggar:
   permintaan Adam: "move vercel to cf"):
   - **Cloudflare Workers** — Worker `landing-pages` (`wrangler.jsonc`), dibangun
     oleh `@opennextjs/cloudflare`; jalan di
-    `landing-pages.mudi-adamz.workers.dev`. Cache data Next = R2 + D1
-    (`open-next.config.ts`) — tanpa itu `revalidateTag` diam-diam tidak sampai.
+    `landing-pages.mudi-adamz.workers.dev`, **di-pin ke Singapura** (placement
+    `aws:ap-southeast-1`, dekat Supabase). Cache data Next = R2 (+ regional
+    cache) dan tag di Durable Objects (`open-next.config.ts`) — tanpa itu
+    `revalidateTag` diam-diam tidak sampai. Di Workers tiap baca `unstable_cache`
+    = perjalanan ke cache store, bukan memori: pembaca yang dipanggil berulang
+    dalam satu request bungkus dengan React `cache()` (lihat `lib/site-resolve.ts`).
   - **Vercel** (project `landing_pages`, team `adm-uiux`) — **masih melayani
     admuiux.com** sampai DNS-nya dipindah ke Cloudflare. Sesudah itu Vercel
     dipensiunkan dan `VERCEL_TOO` di `scripts/ship.sh` jadi 0.

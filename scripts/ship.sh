@@ -156,8 +156,8 @@ if [ "$VERCEL_TOO" = 1 ]; then
   rm -rf "$export_dir/.vercel"
 fi
 
-# 3b. Cloudflare Workers. `cf:deploy` also seeds the R2 cache and the D1 tag
-# table for this build (open-next.config.ts) before uploading the Worker.
+# 3b. Cloudflare Workers. `cf:deploy` also seeds the R2 cache
+# for this build (open-next.config.ts) before uploading the Worker.
 cp .env.production "$export_dir/.env.production"
 echo "==> building $sha for Cloudflare Workers and deploying (a few minutes)…"
 clog="$export_dir.cloudflare.log"
