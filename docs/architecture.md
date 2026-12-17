@@ -80,6 +80,12 @@ Bukan route handler, bukan client fetch. Satu tempat untuk otorisasi + invalidas
 ditulis** (streaming token) — Server Action hanya menyelesaikan sekali dengan nilai
 jadi. Itu boleh jadi route handler, dan sisa mutasi fiturnya tetap di actions
 (`app/api/mbahgpt/chat` vs `lib/actions/chat.ts`).
+*Bukan pengecualian*: `app/api/mcp` (alat untuk AI) — route itu hanya transport +
+auth; setiap tool **memanggil action yang sama** di dalam `actAs()`
+(`lib/supabase/request-identity.ts`), jadi otorisasi dan invalidasi tetap satu
+tempat. Karena action ikut jalan dari route handler, invalidasi tag lewat
+`expireTag()` (`lib/cache-expire.ts`) — `updateTag` melempar error di luar Server
+Action.
 
 **I5 — Setiap export modul `"use server"` harus fungsi yang async-callable.**
 Setiap export dikompilasi jadi server action. Yang gagal build: **fungsi sinkron**

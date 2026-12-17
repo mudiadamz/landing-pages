@@ -1,6 +1,7 @@
 "use server";
 
-import { unstable_cache, updateTag, revalidateTag, revalidatePath } from "next/cache";
+import { unstable_cache, revalidateTag, revalidatePath } from "next/cache";
+import { expireTag } from "@/lib/cache-expire";
 import { DEFAULT_SOCIAL_URLS, normalizeSocialUrls, type SocialUrls } from "@/lib/social";
 import { createClient as createSupabaseJS } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
@@ -93,7 +94,7 @@ export async function updateRolePermissions(
     console.error("updateRolePermissions error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  updateTag("role-permissions");
+  expireTag("role-permissions");
   revalidatePath("/panel", "layout");
   return { ok: true };
 }
@@ -154,7 +155,7 @@ export async function updateHero(
     console.error("updateHero error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  updateTag("hero-config");
+  expireTag("hero-config");
   revalidatePath("/");
   return { ok: true };
 }
@@ -215,7 +216,7 @@ export async function updateSiteContent(
     console.error("updateSiteContent error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  updateTag("site-content");
+  expireTag("site-content");
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -451,11 +452,10 @@ export async function updateOtherLinks(
     console.error("updateOtherLinks error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  // revalidateTag(tag, "max") and not updateTag: updateTag only knows fetch tags
-  // and cacheTag() inside 'use cache', NOT the { tags: [...] } option this file's
-  // readers use (docs/architecture.md I3). Every other writer here still calls
-  // updateTag and is presumably subject to the same 120s delay — worth a sweep,
-  // but not a thing to fix silently in passing.
+  // revalidateTag(tag, "max") and not updateTag alone: updateTag only knows fetch
+  // tags and cacheTag() inside 'use cache', NOT the { tags: [...] } option this
+  // file's readers use (docs/architecture.md I3). The other writers here now go
+  // through expireTag (lib/cache-expire.ts), which does both.
   revalidateTag("other-links", "max");
   revalidatePath("/", "layout");
   return { ok: true };
@@ -689,7 +689,7 @@ export async function updateTracking(
     console.error("updateTracking error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  updateTag("tracking-config");
+  expireTag("tracking-config");
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -729,7 +729,7 @@ export async function updateWhatsapp(
     console.error("updateWhatsapp error:", error.message);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  updateTag(WHATSAPP_CACHE_TAG);
+  expireTag(WHATSAPP_CACHE_TAG);
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -793,7 +793,7 @@ export async function updatePanelPalette(
     console.error("updatePanelPalette error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  updateTag("panel-palette");
+  expireTag("panel-palette");
   revalidatePath("/panel", "layout");
   return { ok: true };
 }
@@ -864,7 +864,7 @@ export async function updatePopupBanner(
     console.error("updatePopupBanner error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  updateTag("popup-banner");
+  expireTag("popup-banner");
   return { ok: true };
 }
 

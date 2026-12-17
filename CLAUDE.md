@@ -82,6 +82,7 @@ Beberapa sesi AI bisa bekerja di folder ini bersamaan: satu checkout, di `main`.
 | Menjalankan & menguji di mesin lokal | skill [`run-local`](.claude/skills/run-local/SKILL.md) |
 | Flow buat/edit produk (admin) | [`app/panel/CLAUDE.md`](app/panel/CLAUDE.md) |
 | Laporan kampanye iklan | `docs/campaign-reports/` |
+| Panel sebagai MCP (alat untuk AI) | `POST /api/mcp`, `lib/mcp/` — tool memanggil `lib/actions` di dalam `actAs()`; token & akun di env `MCP_TOKEN_SHA256` / `MCP_USER_EMAIL` |
 | Rencana berjalan (multi-fase) | `docs/plans/` — status tiap fase ada di dokumennya sendiri |
 | Tes database, RLS, auth, storage | `tests/db/` (`pnpm test:db`) + [`docs/plans/test-before-leaving-supabase.md`](docs/plans/test-before-leaving-supabase.md) |
 | Sisa string hardcode (i18n) | [`docs/i18n-backlog.md`](docs/i18n-backlog.md) — regen: `pnpm i18n:scan` |

@@ -1,6 +1,7 @@
 "use server";
 
-import { revalidatePath, revalidateTag, updateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
+import { expireTag } from "@/lib/cache-expire";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -284,9 +285,9 @@ async function makeThemeVariant(
 function bustSiteCaches() {
   for (const tag of ["sites", "homepage-pages"]) {
     // "max" = stale-while-revalidate: at worst the very next request still sees the
-    // old value and the one after it is correct. A profile is required in 16.1.6.
-    revalidateTag(tag, "max");
-    updateTag(tag);
+    // old value and the one after it is correct. Both invalidators, and safe
+    // outside a Server Action (the MCP endpoint) — see lib/cache-expire.ts.
+    expireTag(tag);
   }
   revalidatePath("/", "layout");
   revalidatePath("/panel/sites");

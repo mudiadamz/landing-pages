@@ -1,6 +1,7 @@
 "use server";
 
-import { revalidatePath, updateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
+import { expireTag } from "@/lib/cache-expire";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin, requireFeature } from "./profiles";
 
@@ -165,8 +166,8 @@ function revalidateAll() {
   // Purge the tagged unstable_cache entries immediately — revalidatePath alone
   // does NOT invalidate getCategories / getCachedHomepagePages, so without this
   // the public nav + /category pages would serve stale structure for up to 60s.
-  updateTag("categories");
-  updateTag("homepage-pages");
+  expireTag("categories");
+  expireTag("homepage-pages");
   revalidatePath("/panel/categories");
   revalidatePath("/");
   revalidatePath("/panel");

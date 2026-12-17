@@ -4,6 +4,7 @@ import { unstable_cache } from "next/cache";
 import { createClient as createSupabaseJS } from "@supabase/supabase-js";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { actingSite } from "@/lib/supabase/request-identity";
 import { PANEL_SITE_COOKIE } from "@/lib/panel-site";
 import { normalizeAccountType } from "@/lib/profile-utils";
 import { DEFAULT_LOCALE, normalizeLocale, type Locale } from "@/lib/i18n";
@@ -154,6 +155,9 @@ async function safeCanonicalSite(): Promise<Site | null> {
 
 /** The host this request arrived on. Caddy forwards the real one (X-Forwarded-Host). */
 export async function currentHost(): Promise<string> {
+  // An MCP tool call that named a storefront (lib/supabase/request-identity.ts).
+  const acting = actingSite();
+  if (acting) return normalizeHost(acting.host);
   const h = await headers();
   return normalizeHost(h.get("x-forwarded-host") ?? h.get("host"));
 }
@@ -229,7 +233,10 @@ export function canonicalOrigin(): string {
  */
 export const editingSite = cache(async (): Promise<Site> => {
   const allowed = await listMemberSites();
-  const wanted = (await cookies()).get(PANEL_SITE_COOKIE)?.value?.trim();
+  // An MCP tool call names its storefront instead of carrying the scope cookie.
+  // Checked against `allowed` below exactly like the cookie is.
+  const wanted =
+    actingSite()?.id ?? (await cookies()).get(PANEL_SITE_COOKIE)?.value?.trim();
   // Dicocokkan dengan situs yang BOLEH dibuka, bukan dengan semua situs. Cookie
   // ini dikirim browser: tanpa pencocokan itu, mengganti satu nilai di devtools
   // adalah pintu masuk ke storefront orang lain. Situs yang tidak boleh

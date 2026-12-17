@@ -4,7 +4,8 @@ import { getPlanLimits } from "@/lib/actions/site-settings";
 import { t } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
 import { effectivePlan, resolvePlanLimits, withinLimit, PLANS } from "@/lib/plans";
-import { revalidatePath, updateTag, unstable_cache } from "next/cache";
+import { revalidatePath, unstable_cache } from "next/cache";
+import { expireTag } from "@/lib/cache-expire";
 import { createClient as createSupabaseJS } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { isValidSlug } from "@/lib/slug";
@@ -407,7 +408,7 @@ export async function updateLandingPageSettings(
 
   if (error) throw error;
 
-  updateTag("homepage-pages");
+  expireTag("homepage-pages");
   revalidatePath("/panel");
   revalidatePath(`/panel/product/${id}/edit`);
   if (slug) {
@@ -865,7 +866,7 @@ export async function updateLandingPagePricing(
     .eq("user_id", user.id);
 
   if (error) throw error;
-  updateTag("homepage-pages");
+  expireTag("homepage-pages");
   revalidatePath("/panel");
   revalidatePath(`/panel/product/${id}/edit`);
   revalidatePath("/");
@@ -886,7 +887,7 @@ export async function setLandingPageFeatured(id: string, featured: boolean) {
     .eq("user_id", user.id);
 
   if (error) throw error;
-  updateTag("homepage-pages");
+  expireTag("homepage-pages");
   revalidatePath("/panel");
   revalidatePath("/");
 }
@@ -911,7 +912,7 @@ export async function setLandingPagePublished(id: string, published: boolean) {
     .single();
 
   if (error) throw error;
-  updateTag("homepage-pages");
+  expireTag("homepage-pages");
   revalidatePath("/panel");
   revalidatePath("/");
   if (data?.slug) {
@@ -934,6 +935,6 @@ export async function deleteLandingPage(id: string) {
     .eq("user_id", user.id);
 
   if (error) throw error;
-  updateTag("homepage-pages");
+  expireTag("homepage-pages");
   revalidatePath("/panel");
 }
