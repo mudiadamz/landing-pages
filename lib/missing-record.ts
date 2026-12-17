@@ -62,45 +62,53 @@ const SLUG = /^[a-z0-9-]+$/;
  * Only the routes whose 404 is a real outcome rather than a typo'd URL — an
  * unmatched path already 404s on its own.
  */
+/**
+ * A published row of a per-storefront table (lp_pages, lp_posts) at this slug on
+ * this host? The host is resolved first; an unknown host is not this guard's
+ * problem to answer, so it says "not missing" and lets the page decide.
+ */
+async function missingOnSite(table: string, rawSlug: string, host: string): Promise<boolean> {
+  const slug = decodeURIComponent(rawSlug).toLowerCase();
+  if (!SLUG.test(slug)) return true;
+
+  const siteKey = `site:${host}`;
+  const cachedSite = cache.get(siteKey);
+  if (cachedSite && Date.now() - cachedSite.at < TTL_MS && !cachedSite.exists) return false;
+
+  let siteId: string | null = null;
+  try {
+    const res = await fetch(
+      `${REST}/lp_sites?select=id&host=eq.${encodeURIComponent(host)}&limit=1`,
+      {
+        headers: { apikey: KEY, Authorization: `Bearer ${KEY}` },
+        signal: AbortSignal.timeout(1500),
+      },
+    );
+    if (!res.ok) return false;
+    const rows = (await res.json()) as { id: string }[];
+    siteId = rows[0]?.id ?? null;
+  } catch {
+    return false;
+  }
+  if (!siteId) return false;
+
+  const exists = await ask(
+    `${REST}/${table}?select=id&site_id=eq.${siteId}&slug=eq.${encodeURIComponent(slug)}&published=eq.true&limit=1`,
+    `${table}:${siteId}:${slug}`,
+  );
+  return !exists;
+}
+
 export async function isMissingRecord(pathname: string, host: string): Promise<boolean> {
   if (!REST || !KEY) return false;
 
+  // Editorial pages and blog posts are scoped per storefront; a draft is missing
+  // too — both routes render drafts as not-found, on purpose.
   const page = /^\/p\/([^/]+)\/?$/.exec(pathname);
-  if (page) {
-    const slug = decodeURIComponent(page[1]).toLowerCase();
-    if (!SLUG.test(slug)) return true;
+  if (page) return missingOnSite("lp_pages", page[1], host);
 
-    // Editorial pages are scoped per storefront, so the host has to be resolved
-    // first. Both answers are cached, so a repeat visit costs nothing.
-    const siteKey = `site:${host}`;
-    const cachedSite = cache.get(siteKey);
-    let siteId: string | null = null;
-
-    if (cachedSite && Date.now() - cachedSite.at < TTL_MS && !cachedSite.exists) return false;
-
-    try {
-      const res = await fetch(
-        `${REST}/lp_sites?select=id&host=eq.${encodeURIComponent(host)}&limit=1`,
-        {
-          headers: { apikey: KEY, Authorization: `Bearer ${KEY}` },
-          signal: AbortSignal.timeout(1500),
-        },
-      );
-      if (!res.ok) return false;
-      const rows = (await res.json()) as { id: string }[];
-      siteId = rows[0]?.id ?? null;
-    } catch {
-      return false;
-    }
-    // An unknown host is not this guard's problem to answer.
-    if (!siteId) return false;
-
-    const exists = await ask(
-      `${REST}/lp_pages?select=id&site_id=eq.${siteId}&slug=eq.${encodeURIComponent(slug)}&published=eq.true&limit=1`,
-      `page:${siteId}:${slug}`,
-    );
-    return !exists;
-  }
+  const post = /^\/blog\/([^/]+)\/?$/.exec(pathname);
+  if (post) return missingOnSite("lp_posts", post[1], host);
 
   const checkout = /^\/checkout\/([^/]+)\/?$/.exec(pathname);
   if (checkout) {
