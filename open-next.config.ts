@@ -8,7 +8,16 @@
  * which caches nothing and drops every invalidation without a word:
  *
  *   incrementalCache  R2 bucket — the cached values themselves (unstable_cache
- *                     entries, ISR route handlers like /api/epub-cover).
+ *                     entries, ISR route handlers like /api/epub-cover) — read
+ *                     through the regional cache (Cache API in the data center the
+ *                     Worker runs in, i.e. Singapore: wrangler.jsonc → placement).
+ *                     Measured without it: every read paid an R2 round trip, and a
+ *                     home page chains ~8 rounds of them. The tag check below is
+ *                     NOT skipped on a regional hit (bypassTagCacheOnCacheHit stays
+ *                     false — the only setting compatible with our
+ *                     `revalidateTag(tag, "max")` on Next 16), so invalidation is
+ *                     as exact as before; the entry is refreshed from R2 in the
+ *                     background.
  *   tagCache          D1 — when each tag was last revalidated. This is what
  *                     makes `revalidateTag` reach every isolate in every region:
  *                     an entry older than its tag's revalidation is stale.
@@ -23,11 +32,12 @@
  */
 import { defineCloudflareConfig } from "@opennextjs/cloudflare";
 import r2IncrementalCache from "@opennextjs/cloudflare/overrides/incremental-cache/r2-incremental-cache";
+import { withRegionalCache } from "@opennextjs/cloudflare/overrides/incremental-cache/regional-cache";
 import d1NextTagCache from "@opennextjs/cloudflare/overrides/tag-cache/d1-next-tag-cache";
 import memoryQueue from "@opennextjs/cloudflare/overrides/queue/memory-queue";
 
 export default defineCloudflareConfig({
-  incrementalCache: r2IncrementalCache,
+  incrementalCache: withRegionalCache(r2IncrementalCache, { mode: "long-lived" }),
   tagCache: d1NextTagCache,
   queue: memoryQueue,
 });
