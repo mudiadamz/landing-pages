@@ -1,0 +1,40 @@
+// Cloudflare Workers — production (since the move off Vercel, 2026-12).
+//
+// Built by @opennextjs/cloudflare (`pnpm cf:build`), deployed by scripts/ship.sh.
+// What each binding is for: open-next.config.ts. Why the entry is our own file and
+// not .open-next/worker.js: cloudflare/worker.mjs.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "landing-pages",
+  "account_id": "da27387f199b569a4a6216cdc58a8d1d",
+  "main": "cloudflare/worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+
+  // Path and binding name are fixed by the adapter.
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+
+  // The in-memory revalidation queue calls back into this same Worker.
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "landing-pages" }],
+
+  "r2_buckets": [
+    { "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "landing-pages-cache" }
+  ],
+  "d1_databases": [
+    {
+      "binding": "NEXT_TAG_CACHE_D1",
+      "database_name": "landing-pages-tag-cache",
+      "database_id": "fc31f04f-bd96-469f-8b83-8ee0c58f5b32"
+    }
+  ],
+
+  // next/image: product thumbnails come from Supabase Storage (remotePatterns in
+  // next.config.ts). Without this binding /_next/image has nothing to resize with.
+  "images": { "binding": "IMAGES" },
+
+  "observability": { "enabled": true }
+
+  // Secrets (Supabase service role, Duitku, Resend, OpenRouter, …) are NOT here:
+  // `wrangler secret put` / `wrangler secret bulk`. NEXT_PUBLIC_* are not here
+  // either — they are inlined at BUILD time, from .env.production.
+}

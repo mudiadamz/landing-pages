@@ -1,6 +1,14 @@
 import type { NextConfig } from "next";
 
+/** Set by `pnpm cf:build` — the Cloudflare Workers build (see wrangler.jsonc). */
+const forWorkers = process.env.BUILD_FOR_WORKERS === "1";
+
 const nextConfig: NextConfig = {
+  // workerd cannot load native addons; see cloudflare/no-sharp.mjs for what
+  // degrades instead.
+  ...(forWorkers
+    ? { turbopack: { resolveAlias: { sharp: "./cloudflare/no-sharp.mjs" } } }
+    : {}),
   /**
    * Jejak server yang berdiri sendiri, untuk image Docker.
    *

@@ -29,8 +29,20 @@ Ringkasan yang paling sering dilanggar:
 ## Branch, produksi, deploy (sejak 2026-11-29)
 
 - **`main` = branch kerja.** Semua pekerjaan di sini, di folder ini. Produksi =
-  **Vercel** (project `landing_pages`, team `adm-uiux`, admuiux.com) +
-  **Supabase** (project `admuiux-sg`, ref `uxizlsoggphacyvtshub`).
+  **Supabase** (project `admuiux-sg`, ref `uxizlsoggphacyvtshub`) + aplikasinya,
+  yang **sedang pindah dari Vercel ke Cloudflare Workers** (sejak 2026-12-18,
+  permintaan Adam: "move vercel to cf"):
+  - **Cloudflare Workers** — Worker `landing-pages` (`wrangler.jsonc`), dibangun
+    oleh `@opennextjs/cloudflare`; jalan di
+    `landing-pages.mudi-adamz.workers.dev`. Cache data Next = R2 + D1
+    (`open-next.config.ts`) — tanpa itu `revalidateTag` diam-diam tidak sampai.
+  - **Vercel** (project `landing_pages`, team `adm-uiux`) — **masih melayani
+    admuiux.com** sampai DNS-nya dipindah ke Cloudflare. Sesudah itu Vercel
+    dipensiunkan dan `VERCEL_TOO` di `scripts/ship.sh` jadi 0.
+  - Beda platform yang harus diingat: Worker **tidak bisa memuat `sharp`**
+    (`cloudflare/no-sharp.mjs` — cover EPUB dikirim tanpa diperkecil, varian
+    logo gelap/terang tidak dibuat otomatis), dan header proxy dari pengunjung
+    **tidak bisa dipercaya** sampai `cloudflare/proxy-headers.mjs` menulis ulang.
 - **`v2` = implementasi masa depan, diparkir.** Penulisan ulang self-hosted
   (Postgres, auth & storage sendiri, multi-business, deploy server Linux).
   Jangan di-merge ke `main` dan jangan di-checkout di folder ini. Isi `main` =
@@ -38,12 +50,19 @@ Ringkasan yang paling sering dilanggar:
   lewat commit `1b11420`, bukan force-push.
 - **Deploy: otomatis oleh `scripts/ship.sh`** (sejak 2026-12-03, permintaan
   Adam: "always vercel prod and push each done"). Ia men-deploy **ekspor bersih
-  dari commit yang baru di-push** (`git archive HEAD`) ke Vercel production —
-  bukan folder ini, yang bisa berisi edit setengah jadi sesi lain. Folder ter-link
-  lewat `.vercel/project.json` (di-gitignore). Integrasi Git Vercel belum
-  tersambung, jadi `git push` saja tidak men-deploy apa pun. Jangan menjalankan
-  `vercel --prod` dari folder ini dengan tangan selagi ada edit yang belum
+  dari commit yang baru di-push** (`git archive HEAD`) — bukan folder ini, yang
+  bisa berisi edit setengah jadi sesi lain — ke Cloudflare Workers
+  (`pnpm cf:build` + `pnpm cf:deploy` di ekspor itu), dan selama `VERCEL_TOO=1`
+  juga ke Vercel production. Integrasi Git kedua platform belum tersambung, jadi
+  `git push` saja tidak men-deploy apa pun. Jangan menjalankan `vercel --prod` /
+  `wrangler deploy` dari folder ini dengan tangan selagi ada edit yang belum
   di-commit.
+  - Yang dibutuhkan mesin yang men-deploy, semuanya di-gitignore: `wrangler
+    login` (akun Cloudflare Adam), `.env.production` (**hanya** `NEXT_PUBLIC_*` —
+    ship.sh menolak kunci lain, karena isinya masuk bundle browser), dan selama
+    masa transisi `.vercel/project.json`.
+  - Rahasia server ada di Worker: `pnpm exec wrangler secret put <NAME>`
+    (daftar variabel tetap di `.env.example`).
 - **Skema Supabase** sudah sampai `20260919070000`. `20260921000000` (hapus tabel
   poker) **sengaja belum diterapkan** — jangan `pnpm db:push`/`supabase db push`
   tanpa keputusan Adam, karena itu yang akan menjalankannya. Migration baru
@@ -77,7 +96,7 @@ Beberapa sesi AI bisa bekerja di folder ini bersamaan: satu checkout, di `main`.
 | Multi-domain, tema, palet, PWA per-domain | [`docs/multi-domain.md`](docs/multi-domain.md) + [`docs/technical.md`](docs/technical.md) |
 | Template chat MbahGPT (+ backend-nya) | [`docs/mbahgpt.md`](docs/mbahgpt.md) |
 | Setup, script, env | [`docs/technical.md`](docs/technical.md), [`.env.example`](.env.example) |
-| Deploy (Vercel + Supabase) | "Branch, produksi, deploy" di atas. `Dockerfile`/`docker-compose.yml`/`Caddyfile` = jalur self-hosting yang tidak dipakai (lanjutannya di branch `v2`) |
+| Deploy (Cloudflare Workers + Supabase; Vercel selama transisi) | "Branch, produksi, deploy" di atas; `wrangler.jsonc`, `open-next.config.ts`, `cloudflare/`. `Dockerfile`/`docker-compose.yml`/`Caddyfile` = jalur self-hosting yang tidak dipakai (lanjutannya di branch `v2`) |
 | Pitch produk (non-teknis) | [`README.md`](README.md) |
 | Menjalankan & menguji di mesin lokal | skill [`run-local`](.claude/skills/run-local/SKILL.md) |
 | Flow buat/edit produk (admin) | [`app/panel/CLAUDE.md`](app/panel/CLAUDE.md) |
@@ -131,10 +150,11 @@ Beberapa sesi AI bisa bekerja di folder ini bersamaan: satu checkout, di `main`.
     setiap kolom yang disebut kode memang ada.
 - Server Actions semua di `lib/actions/*.ts`.
 - Kontak support hardcode di `lib/constants.ts` (`SUPPORT_CONTACT`).
-- **Deploy: Vercel** — lihat "Branch, produksi, deploy" di atas. `NEXT_PUBLIC_*`
-  disulih saat **build** — ganti nilainya di Vercel berarti deploy ulang.
+- **Deploy: Cloudflare Workers (+ Vercel selama transisi)** — lihat "Branch,
+  produksi, deploy" di atas. `NEXT_PUBLIC_*` disulih saat **build** — untuk
+  Worker nilainya dari `.env.production` lokal; ganti nilainya berarti deploy ulang.
 - **Selesai mengubah kode → `scripts/ship.sh "pesan" <path>...`**: commit file
-  yang disebut, push ke `main`, lalu deploy commit itu ke produksi Vercel —
+  yang disebut, push ke `main`, lalu deploy commit itu ke produksi —
   **tanpa diminta lagi tiap selesai** (push: permintaan Adam sejak 2026-09-22;
   deploy prod: sejak 2026-12-03). `SHIP_NO_DEPLOY=1` hanya kalau Adam meminta
   untuk tidak men-deploy.

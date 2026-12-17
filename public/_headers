@@ -1,0 +1,7 @@
+# Cloudflare Workers static assets. Not a page: Workers reads this file and does
+# not serve it. Vercel set these headers itself; Workers does not.
+#
+# /_next/static/* file names carry a content hash, so a year is safe. Do NOT
+# widen this to /* — public/sw.js and the icons keep their names across deploys.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable

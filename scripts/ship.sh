@@ -9,16 +9,25 @@
 #      A named file is committed WHOLE, so a file that also holds a peer's
 #      edits needs agreeing on first (CLAUDE.md → "Beberapa sesi sekaligus").
 #   2. Push, retrying network failures.
-#   3. Deploy THAT COMMIT to Vercel production (admuiux.com) — every time, since
-#      2026-12-03 (Adam: "always vercel prod and push each done").
+#   3. Deploy THAT COMMIT to production — every time, since 2026-12-03 (Adam:
+#      "always vercel prod and push each done"). Production is moving from
+#      Vercel to Cloudflare Workers (2026-12-18, Adam: "move vercel to cf"):
+#        - Cloudflare Workers: built here (`pnpm cf:build`, OpenNext), deployed
+#          with `pnpm cf:deploy` to the Worker in wrangler.jsonc.
+#        - Vercel: ALSO deployed while VERCEL_TOO=1, i.e. until admuiux.com's
+#          DNS points at the Worker. Then set it to 0 and delete that block.
 #
-# Step 3 deploys a clean export of HEAD (`git archive`), not this folder:
-# `vercel --prod` uploads whatever directory it is given, and this one may hold
-# another session's unfinished edits. Deploying the export means production is
-# always exactly what is on GitHub. Vercel's Git integration is not connected,
-# so without this step a push deploys nothing.
+# Step 3 deploys a clean export of HEAD (`git archive`), not this folder: this
+# one may hold another session's unfinished edits, and both `vercel --prod` and
+# the Worker build take whatever directory they are given. Deploying the export
+# means production is always exactly what is on GitHub. Neither platform's Git
+# integration is connected, so without this step a push deploys nothing.
 #
-# SHIP_NO_DEPLOY=1 skips step 3 (commit + push only).
+# The Worker build needs .env.production (gitignored — the repo is public): the
+# NEXT_PUBLIC_* values it inlines. Secrets live on the Worker (`wrangler secret`).
+#
+# SHIP_NO_DEPLOY=1 skips step 3 (commit + push only); SHIP_VERCEL=0 skips only
+# the Vercel half of it.
 #
 # The author comes from this repo's own git config, set once per machine:
 #   git config user.name mudiadamz && git config user.email <Adam's email>
@@ -29,6 +38,10 @@
 # self-hosted deploy step.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# 1 while admuiux.com still resolves to Vercel (see step 3 in the header).
+# SHIP_VERCEL=0 skips Vercel for one ship.
+VERCEL_TOO="${SHIP_VERCEL:-1}"
 
 msg="${1:-}"
 [ "$#" -gt 0 ] && shift
@@ -94,24 +107,72 @@ if [ "${SHIP_NO_DEPLOY:-0}" = 1 ]; then
   echo "==> SHIP_NO_DEPLOY=1: not deployed"
   exit 0
 fi
-if [ ! -f .vercel/project.json ]; then
-  echo "!! not linked to Vercel here (.vercel/project.json missing) — run once: vercel link --project landing_pages --scope adm-uiux" >&2
+pushed_fail() {
+  echo "!! $1 deploy failed — the commit is pushed; $1 still runs the previous deployment." >&2
+  tail -25 "$2" >&2
+  echo "   full log: $2" >&2
+}
+
+# Check everything before building anything.
+if [ ! -f .env.production ]; then
+  echo "!! .env.production missing: the NEXT_PUBLIC_* values the Worker build inlines." >&2
+  echo "   Copy it from the machine that last shipped (it is gitignored), or rebuild it from .env.example." >&2
   exit 1
 fi
-command -v vercel >/dev/null 2>&1 || { echo "!! vercel CLI not installed (npm i -g vercel)" >&2; exit 1; }
+# Whatever is in that file ends up in the bundle every visitor downloads.
+if grep -E '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=' .env.production | grep -v -E '^[[:space:]]*NEXT_PUBLIC_' | grep -q .; then
+  echo "!! .env.production holds a key that is not NEXT_PUBLIC_* — it would ship to every browser." >&2
+  echo "   Secrets go to the Worker: pnpm exec wrangler secret put <NAME>" >&2
+  exit 1
+fi
+if [ "$VERCEL_TOO" = 1 ]; then
+  if [ ! -f .vercel/project.json ]; then
+    echo "!! not linked to Vercel here (.vercel/project.json missing) — run once: vercel link --project landing_pages --scope adm-uiux" >&2
+    exit 1
+  fi
+  command -v vercel >/dev/null 2>&1 || { echo "!! vercel CLI not installed (npm i -g vercel)" >&2; exit 1; }
+fi
+
 export_dir="$(mktemp -d)"
 trap 'rm -rf "$LOCK" "$export_dir"' EXIT
 git archive HEAD | tar -x -C "$export_dir"
-cp -R .vercel "$export_dir/.vercel"
-echo "==> deploying $(git rev-parse --short HEAD) to production (a few minutes)…"
-log="$export_dir.log"
-if vercel --prod --yes --cwd "$export_dir" > "$log" 2>&1; then
-  grep -E 'Aliased|Production' "$log" | tail -2 | sed -E 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/^/     /'
-  echo "==> live"
-  rm -f "$log"
-else
-  echo "!! deploy failed — the commit is pushed; production still runs the previous deployment." >&2
-  tail -25 "$log" >&2
-  echo "   full log: $log" >&2
-  exit 1
+sha="$(git rev-parse --short HEAD)"
+failed=0
+
+# 3a. Vercel — first, and before the Worker build adds node_modules and
+# .env.production to the export: vercel uploads the directory as it finds it.
+if [ "$VERCEL_TOO" = 1 ]; then
+  cp -R .vercel "$export_dir/.vercel"
+  echo "==> deploying $sha to Vercel production (a few minutes)…"
+  vlog="$export_dir.vercel.log"
+  if vercel --prod --yes --cwd "$export_dir" > "$vlog" 2>&1; then
+    grep -E 'Aliased|Production' "$vlog" | tail -2 | sed -E 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/^/     /'
+    echo "==> live on Vercel"
+    rm -f "$vlog"
+  else
+    pushed_fail Vercel "$vlog"
+    failed=1
+  fi
+  rm -rf "$export_dir/.vercel"
 fi
+
+# 3b. Cloudflare Workers. `cf:deploy` also seeds the R2 cache and the D1 tag
+# table for this build (open-next.config.ts) before uploading the Worker.
+cp .env.production "$export_dir/.env.production"
+echo "==> building $sha for Cloudflare Workers and deploying (a few minutes)…"
+clog="$export_dir.cloudflare.log"
+if (
+  cd "$export_dir" &&
+    pnpm install --frozen-lockfile --prefer-offline &&
+    pnpm cf:build &&
+    pnpm cf:deploy
+) > "$clog" 2>&1; then
+  grep -E 'https://|Current Version ID' "$clog" | tail -3 | sed -E 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/^ */     /'
+  echo "==> live on Cloudflare Workers"
+  rm -f "$clog"
+else
+  pushed_fail "Cloudflare Workers" "$clog"
+  failed=1
+fi
+
+exit "$failed"
