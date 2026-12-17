@@ -32,6 +32,13 @@
   // next.config.ts). Without this binding /_next/image has nothing to resize with.
   "images": { "binding": "IMAGES" },
 
+  // Run next to the database, not next to the visitor. A page makes several
+  // sequential Supabase round trips, and Supabase admuiux-sg is in AWS Singapore:
+  // measured from a request that landed in London, pages took 2–3 s at the edge vs
+  // ~0.45 s on Vercel (whose functions sit in Singapore). Static assets are still
+  // served from the visitor's nearest edge — they never invoke the Worker.
+  "placement": { "mode": "targeted", "region": "aws:ap-southeast-1" },
+
   "observability": { "enabled": true }
 
   // Secrets (Supabase service role, Duitku, Resend, OpenRouter, …) are NOT here:
