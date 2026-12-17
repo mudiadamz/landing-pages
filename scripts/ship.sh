@@ -10,12 +10,14 @@
 #      edits needs agreeing on first (CLAUDE.md → "Beberapa sesi sekaligus").
 #   2. Push, retrying network failures.
 #   3. Deploy THAT COMMIT to production — every time, since 2026-12-03 (Adam:
-#      "always vercel prod and push each done"). Production is moving from
-#      Vercel to Cloudflare Workers (2026-12-18, Adam: "move vercel to cf"):
+#      "always vercel prod and push each done"). Production moved from Vercel
+#      to Cloudflare Workers on 2026-12-18 (Adam: "move vercel to cf"):
 #        - Cloudflare Workers: built here (`pnpm cf:build`, OpenNext), deployed
-#          with `pnpm cf:deploy` to the Worker in wrangler.jsonc.
-#        - Vercel: ALSO deployed while VERCEL_TOO=1, i.e. until admuiux.com's
-#          DNS points at the Worker. Then set it to 0 and delete that block.
+#          with `pnpm cf:deploy` to the Worker in wrangler.jsonc, whose routes
+#          serve admuiux.com.
+#        - Vercel: no longer deployed (VERCEL_TOO defaults to 0). The project is
+#          kept only as the rollback origin; SHIP_VERCEL=1 still deploys there.
+#          Delete that block once Adam retires the Vercel project.
 #
 # Step 3 deploys a clean export of HEAD (`git archive`), not this folder: this
 # one may hold another session's unfinished edits, and both `vercel --prod` and
@@ -26,8 +28,8 @@
 # The Worker build needs .env.production (gitignored — the repo is public): the
 # NEXT_PUBLIC_* values it inlines. Secrets live on the Worker (`wrangler secret`).
 #
-# SHIP_NO_DEPLOY=1 skips step 3 (commit + push only); SHIP_VERCEL=0 skips only
-# the Vercel half of it.
+# SHIP_NO_DEPLOY=1 skips step 3 (commit + push only); SHIP_VERCEL=1 also
+# deploys to the old Vercel project.
 #
 # The author comes from this repo's own git config, set once per machine:
 #   git config user.name mudiadamz && git config user.email <Adam's email>
@@ -39,9 +41,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-# 1 while admuiux.com still resolves to Vercel (see step 3 in the header).
-# SHIP_VERCEL=0 skips Vercel for one ship.
-VERCEL_TOO="${SHIP_VERCEL:-1}"
+# 0 since the cutover to Cloudflare (see step 3 in the header).
+VERCEL_TOO="${SHIP_VERCEL:-0}"
 
 msg="${1:-}"
 [ "$#" -gt 0 ] && shift
