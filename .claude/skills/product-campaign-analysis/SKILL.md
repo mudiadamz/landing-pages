@@ -277,9 +277,10 @@ between — before the full funnel.
   fix that recovers 80% of bounced traffic beats any creative rewrite.
 - **Small numbers = wide error bars.** With a few dozen sessions, say so rather
   than over-reading noise.
-- If the fix is code in this repo, offer to implement it — lalu commit. **Deploy
-  tidak bisa dari mesin ini**: sejak Vercel dipensiunkan, yang menerapkannya
-  `docker compose --env-file .env.production up -d --build` di server, dijalankan
-  Adam. Sebutkan bahwa perubahannya belum live.
+- If the fix is code in this repo, offer to implement it — lalu commit dan
+  deploy lewat `scripts/ship.sh`: commit, push ke `main`, lalu deploy commit itu
+  ke **Vercel production** (admuiux.com) — lihat "Branch, produksi, deploy" di
+  `CLAUDE.md`. Sebutkan kapan perubahannya live, supaya metriknya bisa dibagi
+  per waktu deploy.
 - Log the outcome afterwards so predictions calibrate (see
   `docs/ai-analytics-plan.md`, `lp_product_outcomes`).
