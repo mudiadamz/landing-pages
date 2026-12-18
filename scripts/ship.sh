@@ -10,14 +10,12 @@
 #      edits needs agreeing on first (CLAUDE.md → "Beberapa sesi sekaligus").
 #   2. Push, retrying network failures.
 #   3. Deploy THAT COMMIT to production — every time, since 2026-12-03 (Adam:
-#      "always vercel prod and push each done"). Production moved from Vercel
-#      to Cloudflare Workers on 2026-12-18 (Adam: "move vercel to cf"):
-#        - Cloudflare Workers: built here (`pnpm cf:build`, OpenNext), deployed
-#          with `pnpm cf:deploy` to the Worker in wrangler.jsonc, whose routes
-#          serve admuiux.com.
-#        - Vercel: no longer deployed (VERCEL_TOO defaults to 0). The project is
-#          kept only as the rollback origin; SHIP_VERCEL=1 still deploys there.
-#          Delete that block once Adam retires the Vercel project.
+#      "always vercel prod and push each done"). Production is Vercel: it went
+#      to Cloudflare Workers on 2026-12-18 and back to Vercel the same day
+#      (Adam: "move back to vercel"):
+#        - Vercel: `vercel --prod` (project landing_pages, team adm-uiux).
+#        - Cloudflare Workers: only with SHIP_CF=1, to the Worker in
+#          wrangler.jsonc, which no longer has routes (workers.dev only).
 #
 # Step 3 deploys a clean export of HEAD (`git archive`), not this folder: this
 # one may hold another session's unfinished edits, and both `vercel --prod` and
@@ -25,11 +23,12 @@
 # means production is always exactly what is on GitHub. Neither platform's Git
 # integration is connected, so without this step a push deploys nothing.
 #
-# The Worker build needs .env.production (gitignored — the repo is public): the
-# NEXT_PUBLIC_* values it inlines. Secrets live on the Worker (`wrangler secret`).
+# Vercel keeps its own env (`vercel env`). The Worker build needs
+# .env.production (gitignored — the repo is public): the NEXT_PUBLIC_* values it
+# inlines; the Worker's secrets live on it (`wrangler secret`).
 #
-# SHIP_NO_DEPLOY=1 skips step 3 (commit + push only); SHIP_VERCEL=1 also
-# deploys to the old Vercel project.
+# SHIP_NO_DEPLOY=1 skips step 3 (commit + push only); SHIP_CF=1 also deploys
+# to the Cloudflare Worker; SHIP_VERCEL=0 skips Vercel.
 #
 # The author comes from this repo's own git config, set once per machine:
 #   git config user.name mudiadamz && git config user.email <Adam's email>
@@ -41,8 +40,9 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-# 0 since the cutover to Cloudflare (see step 3 in the header).
-VERCEL_TOO="${SHIP_VERCEL:-0}"
+# Vercel is production; the Worker only on request (see step 3 in the header).
+VERCEL_TOO="${SHIP_VERCEL:-1}"
+CF_TOO="${SHIP_CF:-0}"
 
 msg="${1:-}"
 [ "$#" -gt 0 ] && shift
@@ -115,16 +115,22 @@ pushed_fail() {
 }
 
 # Check everything before building anything.
-if [ ! -f .env.production ]; then
-  echo "!! .env.production missing: the NEXT_PUBLIC_* values the Worker build inlines." >&2
-  echo "   Copy it from the machine that last shipped (it is gitignored), or rebuild it from .env.example." >&2
-  exit 1
+if [ "$VERCEL_TOO" != 1 ] && [ "$CF_TOO" != 1 ]; then
+  echo "==> SHIP_VERCEL=0 and SHIP_CF unset: nothing to deploy"
+  exit 0
 fi
-# Whatever is in that file ends up in the bundle every visitor downloads.
-if grep -E '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=' .env.production | grep -v -E '^[[:space:]]*NEXT_PUBLIC_' | grep -q .; then
-  echo "!! .env.production holds a key that is not NEXT_PUBLIC_* — it would ship to every browser." >&2
-  echo "   Secrets go to the Worker: pnpm exec wrangler secret put <NAME>" >&2
-  exit 1
+if [ "$CF_TOO" = 1 ]; then
+  if [ ! -f .env.production ]; then
+    echo "!! .env.production missing: the NEXT_PUBLIC_* values the Worker build inlines." >&2
+    echo "   Copy it from the machine that last shipped (it is gitignored), or rebuild it from .env.example." >&2
+    exit 1
+  fi
+  # Whatever is in that file ends up in the bundle every visitor downloads.
+  if grep -E '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=' .env.production | grep -v -E '^[[:space:]]*NEXT_PUBLIC_' | grep -q .; then
+    echo "!! .env.production holds a key that is not NEXT_PUBLIC_* — it would ship to every browser." >&2
+    echo "   Secrets go to the Worker: pnpm exec wrangler secret put <NAME>" >&2
+    exit 1
+  fi
 fi
 if [ "$VERCEL_TOO" = 1 ]; then
   if [ ! -f .vercel/project.json ]; then
@@ -147,7 +153,7 @@ if [ "$VERCEL_TOO" = 1 ]; then
   echo "==> deploying $sha to Vercel production (a few minutes)…"
   vlog="$export_dir.vercel.log"
   if vercel --prod --yes --cwd "$export_dir" > "$vlog" 2>&1; then
-    grep -E 'Aliased|Production' "$vlog" | tail -2 | sed -E 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/^/     /'
+    grep -E 'Aliased|Production|ready\.' "$vlog" | tail -2 | sed -E 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/^/     /'
     echo "==> live on Vercel"
     rm -f "$vlog"
   else
@@ -157,23 +163,25 @@ if [ "$VERCEL_TOO" = 1 ]; then
   rm -rf "$export_dir/.vercel"
 fi
 
-# 3b. Cloudflare Workers. `cf:deploy` also seeds the R2 cache
-# for this build (open-next.config.ts) before uploading the Worker.
-cp .env.production "$export_dir/.env.production"
-echo "==> building $sha for Cloudflare Workers and deploying (a few minutes)…"
-clog="$export_dir.cloudflare.log"
-if (
-  cd "$export_dir" &&
-    pnpm install --frozen-lockfile --prefer-offline &&
-    pnpm cf:build &&
-    pnpm cf:deploy
-) > "$clog" 2>&1; then
-  grep -E 'https://|Current Version ID' "$clog" | tail -3 | sed -E 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/^ */     /'
-  echo "==> live on Cloudflare Workers"
-  rm -f "$clog"
-else
-  pushed_fail "Cloudflare Workers" "$clog"
-  failed=1
+# 3b. Cloudflare Workers, only with SHIP_CF=1. `cf:deploy` also seeds the R2
+# cache for this build (open-next.config.ts) before uploading the Worker.
+if [ "$CF_TOO" = 1 ]; then
+  cp .env.production "$export_dir/.env.production"
+  echo "==> building $sha for Cloudflare Workers and deploying (a few minutes)…"
+  clog="$export_dir.cloudflare.log"
+  if (
+    cd "$export_dir" &&
+      pnpm install --frozen-lockfile --prefer-offline &&
+      pnpm cf:build &&
+      pnpm cf:deploy
+  ) > "$clog" 2>&1; then
+    grep -E 'https://|Current Version ID' "$clog" | tail -3 | sed -E 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/^ */     /'
+    echo "==> live on Cloudflare Workers (workers.dev)"
+    rm -f "$clog"
+  else
+    pushed_fail "Cloudflare Workers" "$clog"
+    failed=1
+  fi
 fi
 
 exit "$failed"

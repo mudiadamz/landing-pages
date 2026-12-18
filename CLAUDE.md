@@ -31,23 +31,24 @@ Ringkasan yang paling sering dilanggar:
 
 - **`main` = branch kerja.** Semua pekerjaan di sini, di folder ini. Produksi =
   **Supabase** (project `admuiux-sg`, ref `uxizlsoggphacyvtshub`) + aplikasinya
-  di **Cloudflare Workers** (pindah dari Vercel 2026-12-18, permintaan Adam:
-  "move vercel to cf"):
-  - **Cloudflare Workers** — Worker `landing-pages` (`wrangler.jsonc`), dibangun
-    oleh `@opennextjs/cloudflare`. **admuiux.com + www dilayani lewat routes**
-    (zone admuiux.com di Cloudflare; www → apex 307 di Worker); juga di
-    `landing-pages.mudi-adamz.workers.dev`. **Di-pin ke Singapura** (placement
+  di **Vercel** (project `landing_pages`, team `adm-uiux`; fungsi di `sin1`
+  lewat `vercel.json`, dekat Supabase). Sempat pindah ke Cloudflare Workers
+  2026-12-18 ("move vercel to cf"), lalu kembali ke Vercel hari yang sama
+  (permintaan Adam: "move back to vercel") — build OpenNext di Windows merusak
+  `/login` dan rahasia Worker tidak bisa diubah tanpa men-deploy build itu.
+  Env server ada di Vercel: `vercel env add <NAME> production`.
+  - **Registrar admuiux.com masih Vercel** (perpanjangan 2027-02-28);
+    nameserver-nya Cloudflare, dan record zone-nya menunjuk Vercel sebagai origin.
+  - **Cloudflare Workers — bukan produksi, disimpan.** Worker `landing-pages`
+    (`wrangler.jsonc`, dibangun `@opennextjs/cloudflare`) **tanpa routes**: hanya
+    di `landing-pages.mudi-adamz.workers.dev`, di-deploy hanya dengan
+    `SHIP_CF=1`. Menambah routes kembali (lihat komentar di `wrangler.jsonc`)
+    menaruh Worker di depan admuiux.com lagi. **Di-pin ke Singapura** (placement
     `aws:ap-southeast-1`, dekat Supabase). Cache data Next = R2 (+ regional
     cache) dan tag di Durable Objects (`open-next.config.ts`) — tanpa itu
     `revalidateTag` diam-diam tidak sampai. Di Workers tiap baca `unstable_cache`
     = perjalanan ke cache store, bukan memori: pembaca yang dipanggil berulang
     dalam satu request bungkus dengan React `cache()` (lihat `lib/site-resolve.ts`).
-  - **Vercel** (project `landing_pages`, team `adm-uiux`) — **tidak di-deploy
-    lagi**, disimpan hanya sebagai jalan mundur: DNS zone Cloudflare masih
-    menunjuk IP Vercel sebagai origin, jadi menghapus route di `wrangler.jsonc`
-    mengembalikan traffic ke sana (dengan kode lama — `SHIP_VERCEL=1` untuk
-    men-deploy ke sana). **Registrar admuiux.com masih Vercel** (perpanjangan
-    2027-02-28); nameserver-nya sudah Cloudflare.
   - Beda platform yang harus diingat: Worker **tidak bisa memuat `sharp`**
     (`cloudflare/no-sharp.mjs` — cover EPUB dikirim tanpa diperkecil, varian
     logo gelap/terang tidak dibuat otomatis), dan header proxy dari pengunjung
@@ -60,16 +61,19 @@ Ringkasan yang paling sering dilanggar:
 - **Deploy: otomatis oleh `scripts/ship.sh`** (sejak 2026-12-03, permintaan
   Adam: "always vercel prod and push each done"). Ia men-deploy **ekspor bersih
   dari commit yang baru di-push** (`git archive HEAD`) — bukan folder ini, yang
-  bisa berisi edit setengah jadi sesi lain — ke Cloudflare Workers
-  (`pnpm cf:build` + `pnpm cf:deploy` di ekspor itu). Integrasi Git belum
+  bisa berisi edit setengah jadi sesi lain — ke Vercel (`vercel --prod` di
+  ekspor itu); ke Worker juga hanya dengan `SHIP_CF=1`. Integrasi Git belum
   tersambung, jadi `git push` saja tidak men-deploy apa pun. Jangan menjalankan
-  `wrangler deploy` dari folder ini dengan tangan selagi ada edit yang belum
-  di-commit.
-  - Yang dibutuhkan mesin yang men-deploy, semuanya di-gitignore: `wrangler
-    login` (akun Cloudflare Adam), `.env.production` (**hanya** `NEXT_PUBLIC_*` —
-    ship.sh menolak kunci lain, karena isinya masuk bundle browser).
-  - Rahasia server ada di Worker: `pnpm exec wrangler secret put <NAME>`
-    (daftar variabel tetap di `.env.example`).
+  `vercel --prod` atau `wrangler deploy` dari folder ini dengan tangan selagi
+  ada edit yang belum di-commit.
+  - Yang dibutuhkan mesin yang men-deploy, semuanya di-gitignore: `vercel login`
+    + `.vercel/project.json` (`vercel link --project landing_pages --scope
+    adm-uiux`). Untuk `SHIP_CF=1` juga `wrangler login` dan `.env.production`
+    (**hanya** `NEXT_PUBLIC_*` — ship.sh menolak kunci lain, karena isinya
+    masuk bundle browser).
+  - Env server ada di Vercel: `vercel env add <NAME> production` (daftar
+    variabel tetap di `.env.example`). Rahasia Worker terpisah:
+    `pnpm exec wrangler secret put <NAME>`.
 - **Skema Supabase** sudah sampai `20260919070000`. `20260921000000` (hapus tabel
   poker) **sengaja belum diterapkan** — jangan `pnpm db:push`/`supabase db push`
   tanpa keputusan Adam, karena itu yang akan menjalankannya. Migration baru
@@ -103,7 +107,7 @@ Beberapa sesi AI bisa bekerja di folder ini bersamaan: satu checkout, di `main`.
 | Multi-domain, tema, palet, PWA per-domain | [`docs/multi-domain.md`](docs/multi-domain.md) + [`docs/technical.md`](docs/technical.md) |
 | Template chat MbahGPT (+ backend-nya) | [`docs/mbahgpt.md`](docs/mbahgpt.md) |
 | Setup, script, env | [`docs/technical.md`](docs/technical.md), [`.env.example`](.env.example) |
-| Deploy (Cloudflare Workers + Supabase) | "Branch, produksi, deploy" di atas; `wrangler.jsonc`, `open-next.config.ts`, `cloudflare/`. `Dockerfile`/`docker-compose.yml`/`Caddyfile` = jalur self-hosting yang tidak dipakai (lanjutannya di branch `v2`) |
+| Deploy (Vercel + Supabase) | "Branch, produksi, deploy" di atas; `vercel.json`. Worker cadangan: `wrangler.jsonc`, `open-next.config.ts`, `cloudflare/`. `Dockerfile`/`docker-compose.yml`/`Caddyfile` = jalur self-hosting yang tidak dipakai (lanjutannya di branch `v2`) |
 | Pitch produk (non-teknis) | [`README.md`](README.md) |
 | Menjalankan & menguji di mesin lokal | skill [`run-local`](.claude/skills/run-local/SKILL.md) |
 | Flow buat/edit produk (admin) | [`app/panel/CLAUDE.md`](app/panel/CLAUDE.md) |
@@ -157,8 +161,8 @@ Beberapa sesi AI bisa bekerja di folder ini bersamaan: satu checkout, di `main`.
     setiap kolom yang disebut kode memang ada.
 - Server Actions semua di `lib/actions/*.ts`.
 - Kontak support hardcode di `lib/constants.ts` (`SUPPORT_CONTACT`).
-- **Deploy: Cloudflare Workers** — lihat "Branch, produksi, deploy" di atas. `NEXT_PUBLIC_*` disulih saat **build** — untuk
-  Worker nilainya dari `.env.production` lokal; ganti nilainya berarti deploy ulang.
+- **Deploy: Vercel** — lihat "Branch, produksi, deploy" di atas. `NEXT_PUBLIC_*` disulih saat **build** — di Vercel
+  dari env project-nya, di Worker dari `.env.production` lokal; ganti nilainya berarti deploy ulang.
 - **Selesai mengubah kode → `scripts/ship.sh "pesan" <path>...`**: commit file
   yang disebut, push ke `main`, lalu deploy commit itu ke produksi —
   **tanpa diminta lagi tiap selesai** (push: permintaan Adam sejak 2026-09-22;
