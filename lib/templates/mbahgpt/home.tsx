@@ -1,5 +1,5 @@
 import { chatConfigured, chatLimits } from "@/lib/mbahgpt/config";
-import { ChatApp } from "./chat-app";
+import { ChatApp } from "./chat-app-lazy";
 import type { TemplateProps } from "../registry";
 
 /**
