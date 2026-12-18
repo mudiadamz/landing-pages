@@ -6,6 +6,7 @@ import { LanguageFlagMenu } from "@/components/language-switcher";
 import { VerifiedBadge } from "@/components/verified-badge";
 import { siteBrand } from "@/lib/site-brand";
 import { LinkbioFooter } from "./chrome";
+import { AvatarEgg } from "./avatar-egg";
 import { SearchProvider, SearchToggle } from "./linkbio-search";
 import { LinkbioListing } from "./listing";
 import type { TemplateProps } from "../registry";
@@ -124,27 +125,11 @@ export function LinkbioHome({
             switched off. */}
         <div className="flex flex-col items-center text-center">
           {showFounder && founder.photoUrl ? (
-            /* Plain <img>: the photo can be a local path or an uploaded URL,
-               and next/image would need every storage host configured. */
-            <span
-              // The portrait in a glowing "fire and ice" ring that slowly turns
-              // (app/globals.css, .avatar-fire-*; still for reduced motion). The
-              // inner ring is the page colour, so the photo reads as sitting IN
-              // the fire rather than bordered by it.
-              className="relative inline-flex rounded-full p-1"
-            >
-              <span aria-hidden className="avatar-fire-halo" />
-              <span aria-hidden className="avatar-fire-glow" />
-              <span aria-hidden className="avatar-fire-ring" />
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                {...photoImg}
-                // The likely largest thing on a phone's first screen.
-                fetchPriority="high"
-                alt={founder.name}
-                className="relative h-24 w-24 rounded-full object-cover ring-2 ring-[var(--background)] sm:h-28 sm:w-28"
-              />
-            </span>
+            /* The portrait in its glowing "fire and ice" ring (app/globals.css,
+               .avatar-fire-*), tappable for an easter egg (avatar-egg.tsx).
+               A plain <img> inside: the photo can be a local path or an
+               uploaded URL, which next/image would refuse for unknown hosts. */
+            <AvatarEgg {...photoImg} alt={founder.name} />
           ) : (
             <BrandAvatar brand={siteBrand(site, locale)} />
           )}

@@ -1824,6 +1824,16 @@ export const id = {
   "chat.attachmentGone": "Berkas tidak tersedia.",
   "chat.sessionExpired": "Sesi berakhir — masuk lagi untuk melampirkan berkas.",
   "chat.uploadFailed": "Gagal mengunggah {name}: {reason}",
+
+  /* ---- easter egg: tapping the linkbio founder photo ---- */
+  "egg.tap3": "Hehe, geli 😆",
+  "egg.tap5": "Masih lanjut? Sedikit lagi… 😏",
+  "egg.unlocked": "🔥 Mode super aktif!",
+  "egg.joke1": "Kenapa programmer suka mode gelap? Karena cahaya menarik bug. 🐛",
+  "egg.joke2": "Kodenya jalan di komputer saya. Sayangnya komputer saya tidak ikut dikirim ke pembeli. 💻",
+  "egg.joke3": "Saya bukan malas, saya sedang mode hemat energi. 🔋",
+  "egg.joke4": "Ada 10 jenis orang: yang paham biner dan yang tidak. 🤓",
+  "egg.joke5": "Saya juga menulis komedi. Buktinya: kode saya tahun lalu. 😂",
 } as const;
 
 export type MessageKey = keyof typeof id;

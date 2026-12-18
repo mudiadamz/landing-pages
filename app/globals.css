@@ -900,11 +900,73 @@ input, textarea, select {
   inset: 0;
   animation: avatar-fire-spin 4s linear infinite;
 }
+
+/* The easter egg on top of it (lib/templates/linkbio/avatar-egg.tsx). */
+.avatar-fire-halo { --b: 14px; }
+.avatar-fire-glow { --b: 5px; }
+.avatar-fire-ring { --b: 0px; }
+@keyframes avatar-egg-hue {
+  from { filter: blur(var(--b)) hue-rotate(0deg); }
+  to { filter: blur(var(--b)) hue-rotate(360deg); }
+}
+/* Super mode: faster, wider, rainbow. */
+.avatar-egg[data-super] .avatar-fire-halo {
+  inset: -16px;
+  animation: avatar-fire-spin 2s linear infinite reverse, avatar-egg-hue 2s linear infinite;
+}
+.avatar-egg[data-super] .avatar-fire-glow,
+.avatar-egg[data-super] .avatar-fire-ring {
+  animation: avatar-fire-spin 1s linear infinite, avatar-egg-hue 2s linear infinite;
+}
+.avatar-egg-wave {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 3px solid #ffb300;
+  pointer-events: none;
+  animation: avatar-egg-wave 0.6s ease-out forwards;
+}
+@keyframes avatar-egg-wave {
+  from { scale: 1; opacity: 0.9; }
+  to { scale: 1.7; opacity: 0; }
+}
+.avatar-egg-spark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 20;
+  font-size: 1.25rem;
+  line-height: 1;
+  translate: -50% -50%;
+  pointer-events: none;
+  animation: avatar-egg-spark 0.9s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+@keyframes avatar-egg-spark {
+  from { transform: translate(0, 0) rotate(0deg) scale(0.6); opacity: 1; }
+  to { transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(1.1); opacity: 0; }
+}
+.avatar-egg-bubble {
+  translate: -50% 0;
+  animation: avatar-egg-pop 0.25s ease-out;
+}
+@keyframes avatar-egg-pop {
+  from { opacity: 0; scale: 0.85; }
+  to { opacity: 1; scale: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .avatar-fire-halo,
   .avatar-fire-glow,
-  .avatar-fire-ring {
+  .avatar-fire-ring,
+  .avatar-egg[data-super] .avatar-fire-halo,
+  .avatar-egg[data-super] .avatar-fire-glow,
+  .avatar-egg[data-super] .avatar-fire-ring,
+  .avatar-egg-bubble {
     animation: none;
+  }
+  .avatar-egg-wave,
+  .avatar-egg-spark {
+    display: none;
   }
 }
 

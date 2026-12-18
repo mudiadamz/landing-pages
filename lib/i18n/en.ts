@@ -1822,4 +1822,14 @@ export const en: Record<keyof typeof id, string> = {
   "chat.attachmentGone": "That file is unavailable.",
   "chat.sessionExpired": "Session ended — sign in again to attach files.",
   "chat.uploadFailed": "Could not upload {name}: {reason}",
+
+  /* ---- easter egg: tapping the linkbio founder photo ---- */
+  "egg.tap3": "Hehe, that tickles 😆",
+  "egg.tap5": "Still going? Almost there… 😏",
+  "egg.unlocked": "🔥 Super mode unlocked!",
+  "egg.joke1": "Why do programmers prefer dark mode? Because light attracts bugs. 🐛",
+  "egg.joke2": "It works on my machine. Sadly, my machine doesn't ship with the product. 💻",
+  "egg.joke3": "I'm not lazy, I'm in energy-saving mode. 🔋",
+  "egg.joke4": "There are 10 kinds of people: those who get binary and those who don't. 🤓",
+  "egg.joke5": "I write comedy too. Exhibit A: my code from last year. 😂",
 };
