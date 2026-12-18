@@ -7,6 +7,7 @@ import type { ChromeProps } from "../registry";
 import { translator } from "@/lib/i18n";
 import { requestLocale } from "@/lib/i18n/request";
 import { LanguageSwitcher } from "@/components/language-switcher";
+import { ThemeSwitch } from "@/components/theme-switch";
 
 /**
  * Chrome for the link-in-bio theme — deliberately almost nothing.
@@ -44,8 +45,15 @@ export function LinkbioHeader({ user, brand }: ChromeProps) {
   );
 }
 
-/** One line. A link-in-bio page has a colophon, not a sitemap. */
-export async function LinkbioFooter() {
+/**
+ * One line. A link-in-bio page has a colophon, not a sitemap.
+ *
+ * `themeInsteadOfLanguage`: the homepage puts the language (a flag) in its top
+ * icon row, so its footer carries the theme toggle in that slot instead.
+ */
+export async function LinkbioFooter({
+  themeInsteadOfLanguage = false,
+}: { themeInsteadOfLanguage?: boolean } = {}) {
   const [site, pages, locale, hasBlog] = await Promise.all([
     currentSite(),
     getPublishedPages(),
@@ -96,7 +104,11 @@ export async function LinkbioFooter() {
         <Link href="/refund" className="transition-colors hover:text-foreground">
           {t("nav.refund")}
         </Link>
-        <LanguageSwitcher current={locale} label={t("nav.language")} />
+        {themeInsteadOfLanguage ? (
+          <ThemeSwitch />
+        ) : (
+          <LanguageSwitcher current={locale} label={t("nav.language")} />
+        )}
       </div>
     </footer>
   );

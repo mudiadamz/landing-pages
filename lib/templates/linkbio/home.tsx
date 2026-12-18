@@ -2,7 +2,7 @@ import Link from "next/link";
 import { SocialLinksCompact } from "@/components/social-links-compact";
 import { OtherLinksButton } from "./other-links";
 import { BrandAvatar } from "@/components/site-logo";
-import { ThemeSwitch } from "@/components/theme-switch";
+import { LanguageFlagMenu } from "@/components/language-switcher";
 import { VerifiedBadge } from "@/components/verified-badge";
 import { siteBrand } from "@/lib/site-brand";
 import { LinkbioFooter } from "./chrome";
@@ -100,7 +100,9 @@ export function LinkbioHome({
         >
           <AccountIcon className="h-5 w-5" />
         </Link>
-        <ThemeSwitch />
+        {/* The language, as its flag. The theme toggle sits in the footer on
+            this page, where the language switcher is on the others. */}
+        <LanguageFlagMenu current={locale} label={t("nav.language")} />
       </div>
 
       <main className="relative z-10 mx-auto w-full max-w-xl flex-1 px-5 pb-6 pt-6 sm:pt-8">
@@ -165,7 +167,7 @@ export function LinkbioHome({
         />
       </main>
 
-      <LinkbioFooter />
+      <LinkbioFooter themeInsteadOfLanguage />
     </div>
     </SearchProvider>
   );
