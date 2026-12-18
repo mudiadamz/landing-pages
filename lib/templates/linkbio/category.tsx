@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LinkbioHeader, LinkbioFooter } from "./chrome";
 import { LinkRow } from "./link-row";
 import { siteBrand } from "@/lib/site-brand";
+import { translator } from "@/lib/i18n";
 import type { CategoryTemplateProps, CategoriesTemplateProps } from "../registry";
 
 /**
@@ -47,7 +48,7 @@ export function LinkbioCategory({
         ) : (
           <ul className="mt-6 space-y-2.5">
             {pages.map((page, i) => (
-              <LinkRow key={page.id} page={page} priority={i < 3} locale={locale} />
+              <LinkRow key={page.id} page={page} priority={i < 3} t={translator(locale)} />
             ))}
           </ul>
         )}

@@ -1,4 +1,4 @@
-import { DEFAULT_LOCALE, type Locale } from "./index";
+import { DEFAULT_LOCALE, type Locale } from "./core";
 
 /**
  * The languages a storefront can be set to, for the picker in /panel/branding.

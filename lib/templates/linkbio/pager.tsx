@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { listingHref } from "./listing-url";
-import { translator, type Locale } from "@/lib/i18n";
+import type { Locale } from "@/lib/i18n/core";
+// Rendered only inside the client listing, so the client hook is right here.
+import { useTFor } from "@/lib/i18n/client";
 
 /**
  * Prev / next for the stack, with the page count between them.
@@ -36,7 +38,7 @@ export function Pager({
    */
   onNavigate?: (page: number) => void;
 }) {
-  const t = translator(locale);
+  const t = useTFor(locale);
   if (pageCount <= 1) return null;
 
   const href = (p: number) => listingHref({ categories, query, sort, page: p });

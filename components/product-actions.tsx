@@ -29,7 +29,8 @@ import {
   EPUB_MARGIN_MAX,
 } from "@/lib/epub-font";
 import { useChromeHidden } from "@/lib/immersive";
-import { DEFAULT_LOCALE, translator, type Locale } from "@/lib/i18n";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/core";
+import { useTFor } from "@/lib/i18n/client";
 
 /** Minimal shape of the (non-standard but widely supported) install prompt event. */
 type BeforeInstallPromptEvent = Event & {
@@ -91,7 +92,7 @@ export function ProductActionsMenu({
   locale = DEFAULT_LOCALE,
   backLabel,
 }: Props) {
-  const t = translator(locale);
+  const t = useTFor(locale);
   const back = backLabel ?? t("common.back");
   const router = useRouter();
   const { dark, toggle } = useTheme();
@@ -708,9 +709,8 @@ function InstallSteps({
   menuLang: "id" | "en";
   locale: Locale;
 }) {
-  // translator(locale), not useT(): this renders on public pages, which have no
-  // LocaleProvider above them — the locale arrives as a prop from the page.
-  const t = translator(locale);
+  // useTFor(locale), not useT(): the locale arrives as a prop from the page.
+  const t = useTFor(locale);
   if (platform === "ios-safari") {
     return (
       <ol className="space-y-2.5 text-sm text-[var(--muted)]">

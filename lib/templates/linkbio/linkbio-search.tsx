@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { translator, type Locale } from "@/lib/i18n";
+import type { Locale } from "@/lib/i18n/core";
+import { useTFor } from "@/lib/i18n/client";
 
 /**
  * Search for the link-in-bio homepage: an icon in the top row and a field below
@@ -78,7 +79,7 @@ export function SearchProvider({
  */
 export function SearchToggle() {
   const { open, openAndFocus, locale } = useSearch();
-  const t = translator(locale);
+  const t = useTFor(locale);
   return (
     <button
       type="button"
@@ -114,7 +115,7 @@ export function SearchField({
   sort?: string;
 }) {
   const { open, setOpen, focusTick, query, locale } = useSearch();
-  const t = translator(locale);
+  const t = useTFor(locale);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Focus only when the visitor asked (focusTick > 0), never on a page that

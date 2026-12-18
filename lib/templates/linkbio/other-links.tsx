@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { OtherLink } from "@/lib/actions/site-settings";
-import { translator, type Locale } from "@/lib/i18n";
+import type { Locale } from "@/lib/i18n/core";
+import { useTFor } from "@/lib/i18n/client";
 
 /**
  * A link icon after the social row, opening a sheet of the owner's other sites.
@@ -17,7 +18,7 @@ import { translator, type Locale } from "@/lib/i18n";
  * one never grows a button that opens an empty box.
  */
 export function OtherLinksButton({ links, locale }: { links: OtherLink[]; locale: Locale }) {
-  const t = translator(locale);
+  const t = useTFor(locale);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {

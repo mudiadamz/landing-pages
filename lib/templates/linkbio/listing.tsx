@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HomepageListing } from "@/lib/actions/landing-pages";
-import { translator, type Locale } from "@/lib/i18n";
+import type { Locale } from "@/lib/i18n/core";
+import { useTFor } from "@/lib/i18n/client";
 import { parseListingUrl } from "@/lib/listing-params";
 import { LinkRow } from "./link-row";
 import { Pager } from "./pager";
@@ -51,7 +52,7 @@ export function LinkbioListing({
   chips: Chip[];
   locale: Locale;
 }) {
-  const t = translator(locale);
+  const t = useTFor(locale);
   const [categories, setCategories] = useState(initialCategories);
   const [listing, setListing] = useState(initial);
   const [loading, setLoading] = useState(false);
@@ -212,7 +213,7 @@ export function LinkbioListing({
               /* priority only for the first rows of page 1: on page two the top
                  rows are different products and the hint would preload the
                  wrong images. */
-              <LinkRow key={page.id} page={page} priority={listing.page === 1 && i < 3} locale={locale} />
+              <LinkRow key={page.id} page={page} priority={listing.page === 1 && i < 3} t={t} />
             ))}
           </ul>
         )}

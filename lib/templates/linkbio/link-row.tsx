@@ -2,7 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { isUpcoming } from "@/lib/product-status";
 import type { LandingPagePublic } from "@/lib/actions/landing-pages";
-import { translator, type Locale } from "@/lib/i18n";
+import type { Translate } from "@/lib/i18n/core";
 
 function formatPrice(value: number): string {
   return new Intl.NumberFormat("id-ID", {
@@ -26,13 +26,18 @@ function formatPrice(value: number): string {
 export function LinkRow({
   page,
   priority,
-  locale,
+  t,
 }: {
   page: LandingPagePublic;
   priority: boolean;
-  locale: Locale;
+  /**
+   * The caller's translate function, not a locale. This row renders on the
+   * server (category pages) AND in the browser (the homepage listing), and the
+   * two get their text differently: the server's `translator()` holds both
+   * dictionaries, which must never reach the browser bundle.
+   */
+  t: Translate;
 }) {
-  const t = translator(locale);
   const upcoming = isUpcoming(page.available_at, false);
   const price = page.price ?? 0;
   const discount = page.price_discount ?? 0;

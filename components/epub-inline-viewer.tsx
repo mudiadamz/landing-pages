@@ -20,7 +20,8 @@ import {
   readEpubMargin,
   type EpubAlign,
 } from "@/lib/epub-font";
-import { DEFAULT_LOCALE, translator, type Locale } from "@/lib/i18n";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/core";
+import { useTFor } from "@/lib/i18n/client";
 
 const IMG_MIME: Record<string, string> = {
   jpg: "image/jpeg",
@@ -250,7 +251,7 @@ export default function EpubInlineViewer({
   /** Storefront language, for the two load-failure messages. */
   locale?: Locale;
 }) {
-  const t = translator(locale);
+  const t = useTFor(locale);
   const contentRef = useRef<HTMLDivElement>(null);
   const blobsRef = useRef<string[]>([]);
   const [fontPct, setFontPct] = useState<number>(readEpubFont);
@@ -347,7 +348,7 @@ export default function EpubInlineViewer({
       blobsRef.current.forEach(URL.revokeObjectURL);
       blobsRef.current = [];
     };
-  }, [url, slug, textEndpoint, version]);
+  }, [url, slug, textEndpoint, version, t]);
 
   // Hand off from the cover to the book.
   useEffect(() => {

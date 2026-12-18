@@ -237,7 +237,7 @@ export default async function RootLayout({
   const isDark = themeCookie?.value === "dark" && !lightOnly;
 
   return (
-    <html lang="id" suppressHydrationWarning className={isDark ? "dark" : undefined}>
+    <html lang={locale} suppressHydrationWarning className={isDark ? "dark" : undefined}>
       <head>
         {/* Tints the iOS Safari toolbar to match the theme (kept in sync by the
             inline script below and lib/use-theme on toggle) so the browser chrome
