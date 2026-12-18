@@ -73,6 +73,10 @@ satu storefront menyajikan hero/popup/katalog milik storefront lain.
 `updateTag` hanya mengenali fetch tags dan `cacheTag()` di dalam `'use cache'` —
 **bukan** opsi `{ tags: [...] }` yang kita pakai. Pakai `updateTag` sendirian dan
 perubahan tidak sampai ke publik sampai TTL habis atau ada deploy.
+Semua penulis lewat `expireTag(tag)` (`lib/cache-expire.ts`), yang memanggil
+`revalidateTag(tag, { expire: 0 })`. **Bukan `"max"`**: itu stale-while-revalidate —
+baca berikutnya masih nilai lama (MCP `settings_update` membaca balik nilai
+sebelum simpan, pengunjung pertama melihat halaman lama).
 
 **I4 — Semua mutasi lewat Server Action di `lib/actions/*.ts`.**
 Bukan route handler, bukan client fetch. Satu tempat untuk otorisasi + invalidasi.
@@ -175,7 +179,7 @@ Bukan anekdot — mekanisme yang akan menjebak orang berikutnya.
 |---|---|---|
 | `headers()` di dalam cache | `unstable_cache` menolak dynamic source, lalu `catch` mengubahnya jadi default | resolve di luar, kirim sebagai argumen (I1) |
 | Cache menyimpan kegagalan | `null` dari `catch` **ikut ter-cache** selama window | **throw** saat error (tidak di-cache), `null` hanya untuk "benar-benar tidak ada" |
-| `updateTag` tidak menginvalidasi | sumber tag-nya beda (I3) | `revalidateTag(tag, "max")` + TTL pendek sebagai jaring |
+| `updateTag` tidak menginvalidasi | sumber tag-nya beda (I3) | `expireTag(tag)` (`revalidateTag(tag, { expire: 0 })`) + TTL pendek sebagai jaring |
 | `inherit` untuk line-height | menyalin nilai **terkomputasi** (px), bukan rasio | rasio unitless, supaya ikut skala saat font diperbesar |
 | `<style>` di `<head>` kalah | Next hoist stylesheet dengan `data-precedence` | taruh di `<body>` (lihat `app/layout.tsx`) |
 | Siklus impor dispatcher | `chrome → registry → template → chrome` | tema impor chrome-nya **langsung** |

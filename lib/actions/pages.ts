@@ -1,6 +1,7 @@
 "use server";
 
-import { unstable_cache, revalidateTag, revalidatePath } from "next/cache";
+import { unstable_cache, revalidatePath } from "next/cache";
+import { expireTag } from "@/lib/cache-expire";
 import { createClient as createSupabaseJS } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/actions/profiles";
@@ -130,7 +131,7 @@ export async function createPage(
     console.error("createPage error:", error);
     return { ok: false, error: "Gagal membuat halaman." };
   }
-  revalidateTag("editorial-pages", "max");
+  expireTag("editorial-pages");
   revalidatePath("/", "layout");
   return { ok: true, id: data.id };
 }
@@ -184,7 +185,7 @@ export async function savePage(input: {
     console.error("savePage error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  revalidateTag("editorial-pages", "max");
+  expireTag("editorial-pages");
   revalidatePath("/", "layout");
   revalidatePath(`/p/${slug}`);
   return { ok: true };
@@ -202,7 +203,7 @@ export async function deletePage(id: string): Promise<{ ok: boolean; error?: str
     console.error("deletePage error:", error);
     return { ok: false, error: "Gagal menghapus." };
   }
-  revalidateTag("editorial-pages", "max");
+  expireTag("editorial-pages");
   revalidatePath("/", "layout");
   return { ok: true };
 }

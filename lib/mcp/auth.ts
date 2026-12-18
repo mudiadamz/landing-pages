@@ -46,7 +46,31 @@ let signing: Promise<Signed> | null = null;
 /** Re-sign this long before the access token runs out. */
 const MARGIN_MS = 5 * 60 * 1000;
 
+/**
+ * A new magic link replaces the account's previous one, so two isolates signing
+ * in at once (parallel tool calls landing on cold Workers isolates) cancel each
+ * other: the loser's verifyOtp says "Email link is invalid or has expired".
+ * Such a loser simply asks for a fresh link, after a random pause that lets the
+ * winner finish first.
+ */
+const SIGN_IN_TRIES = 4;
+
+function linkWasReplaced(e: unknown): boolean {
+  return e instanceof Error && /invalid or has expired/i.test(e.message);
+}
+
 async function signIn(email: string): Promise<Signed> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await signInOnce(email);
+    } catch (e) {
+      if (attempt >= SIGN_IN_TRIES || !linkWasReplaced(e)) throw e;
+      await new Promise((r) => setTimeout(r, 150 * attempt + Math.random() * 250));
+    }
+  }
+}
+
+async function signInOnce(email: string): Promise<Signed> {
   const admin = createAdminClient();
   const { data: link, error: linkError } = await admin.auth.admin.generateLink({
     type: "magiclink",

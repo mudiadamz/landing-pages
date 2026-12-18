@@ -1,6 +1,6 @@
 "use server";
 
-import { unstable_cache, revalidateTag, revalidatePath } from "next/cache";
+import { unstable_cache, revalidatePath } from "next/cache";
 import { expireTag } from "@/lib/cache-expire";
 import { DEFAULT_SOCIAL_URLS, normalizeSocialUrls, type SocialUrls } from "@/lib/social";
 import { createClient as createSupabaseJS } from "@supabase/supabase-js";
@@ -298,7 +298,7 @@ export async function updateLegalContent(
     console.error("updateLegalContent error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  revalidateTag("legal-content", "max");
+  expireTag("legal-content");
   revalidatePath("/privacy");
   revalidatePath("/terms");
   revalidatePath("/refund");
@@ -355,7 +355,7 @@ export async function updateHiringContent(
     console.error("updateHiringContent error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  revalidateTag("hiring-content", "max");
+  expireTag("hiring-content");
   revalidatePath("/hiring");
   revalidatePath("/hiring/test");
   // The footer's Hiring link appears and disappears with `enabled`.
@@ -452,11 +452,10 @@ export async function updateOtherLinks(
     console.error("updateOtherLinks error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  // revalidateTag(tag, "max") and not updateTag alone: updateTag only knows fetch
-  // tags and cacheTag() inside 'use cache', NOT the { tags: [...] } option this
-  // file's readers use (docs/architecture.md I3). The other writers here now go
-  // through expireTag (lib/cache-expire.ts), which does both.
-  revalidateTag("other-links", "max");
+  // expireTag, not updateTag alone: updateTag only knows fetch tags and
+  // cacheTag() inside 'use cache', NOT the { tags: [...] } option this file's
+  // readers use (docs/architecture.md I3).
+  expireTag("other-links");
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -526,7 +525,7 @@ export async function updateSocialUrls(
     console.error("updateSocialUrls error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  revalidateTag("social-links", "max");
+  expireTag("social-links");
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -550,7 +549,7 @@ const readCustomJs = unstable_cache(
     }
   },
   ["custom-js"],
-  { revalidate: 120 },
+  { revalidate: 120, tags: ["custom-js"] },
 );
 
 export async function getCustomJs(siteId?: string): Promise<string> {
@@ -579,6 +578,10 @@ export async function updateCustomJs(
     console.error("updateCustomJs error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
+  // Without these a save stayed invisible — to the panel, MCP's read-back and
+  // every storefront — until the 120 s TTL ran out.
+  expireTag("custom-js");
+  revalidatePath("/", "layout");
   return { ok: true };
 }
 
@@ -1009,7 +1012,7 @@ export async function updatePlanPrices(
     console.error("updatePlanPrices error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  revalidateTag("plan-prices", "max");
+  expireTag("plan-prices");
   revalidatePath("/upgrade");
   return { ok: true };
 }
@@ -1084,7 +1087,7 @@ export async function updatePlanLimits(
     console.error("updatePlanLimits error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  revalidateTag("plan-limits", "max");
+  expireTag("plan-limits");
   revalidatePath("/upgrade");
   return { ok: true };
 }
@@ -1154,7 +1157,7 @@ export async function updatePlanMeta(
     console.error("updatePlanMeta error:", error);
     return { ok: false, error: "Gagal menyimpan." };
   }
-  revalidateTag("plan-meta", "max");
+  expireTag("plan-meta");
   revalidatePath("/upgrade");
   return { ok: true };
 }

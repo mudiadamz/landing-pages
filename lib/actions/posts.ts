@@ -1,6 +1,7 @@
 "use server";
 
-import { unstable_cache, revalidateTag, revalidatePath } from "next/cache";
+import { unstable_cache, revalidatePath } from "next/cache";
+import { expireTag } from "@/lib/cache-expire";
 import { createClient as createSupabaseJS } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -142,7 +143,7 @@ export async function getPostForEdit(id: string): Promise<BlogPost | null> {
 }
 
 function revalidateBlog(slug?: string) {
-  revalidateTag("blog-posts", "max");
+  expireTag("blog-posts");
   // The footer's Blog link appears or disappears with the first/last post.
   revalidatePath("/", "layout");
   revalidatePath("/blog");

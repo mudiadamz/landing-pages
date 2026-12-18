@@ -18,8 +18,9 @@ Ringkasan yang paling sering dilanggar:
 
 1. **Fungsi ter-cache tidak boleh membaca `headers()`/`cookies()`.** Identitas
    tenant di-resolve di luar cache dan dikirim sebagai argumen.
-2. **Invalidasi `unstable_cache` pakai `revalidateTag(tag, "max")`**, bukan
-   `updateTag` sendirian.
+2. **Invalidasi `unstable_cache` lewat `expireTag(tag)`** (`lib/cache-expire.ts`:
+   `revalidateTag(tag, { expire: 0 })`), bukan `updateTag` sendirian dan bukan
+   `"max"` — `"max"` hanya menandai basi, baca berikutnya masih nilai lama.
 3. **Presentasi tidak mengambil data.** Halaman fetch, tema merender.
 4. **Modul `"use server"` hanya export `async function`.**
 5. **Service-role client bypass RLS** — setiap pemakaian wajib punya gate

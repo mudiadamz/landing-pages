@@ -15,7 +15,7 @@
  *                     home page chains ~8 rounds of them. The tag check below is
  *                     NOT skipped on a regional hit (bypassTagCacheOnCacheHit stays
  *                     false — the only setting compatible with our
- *                     `revalidateTag(tag, "max")` on Next 16), so invalidation is
+ *                     `revalidateTag(tag, { expire: 0 })` in expireTag), so invalidation is
  *                     as exact as before; the entry is refreshed from R2 in the
  *                     background.
  *   tagCache          Durable Objects (sharded) — when each tag was last
