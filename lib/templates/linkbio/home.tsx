@@ -14,7 +14,7 @@ import { translator } from "@/lib/i18n";
 /** Signed-in goes to the panel; everyone else to the login screen. */
 function AccountIcon({ className }: { className?: string }) {
   return (
-    <svg className={className} fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth={2.75} viewBox="0 0 24 24" aria-hidden>
       <circle cx="12" cy="8" r="3.5" strokeLinecap="round" />
       <path strokeLinecap="round" d="M4.5 20a7.5 7.5 0 0115 0" />
     </svg>
@@ -96,9 +96,12 @@ export function LinkbioHome({
           href={user ? "/panel" : "/login"}
           aria-label={user ? t("nav.panel") : t("nav.signIn")}
           title={user ? t("nav.panel") : t("nav.signIn")}
-          className="rounded-lg p-2 text-[var(--muted)] transition-all duration-150 hover:bg-[var(--accent-subtle)] hover:text-foreground active:scale-[0.95]"
+          // Coloured circle to match the search button and the flag.
+          className="flex h-9 w-9 items-center justify-center rounded-full transition-all duration-150 hover:bg-[var(--accent-subtle)] active:scale-[0.95]"
         >
-          <AccountIcon className="h-5 w-5" />
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[linear-gradient(135deg,#f472b6,#8b5cf6)] text-white ring-1 ring-black/10 dark:ring-white/20">
+            <AccountIcon className="h-3.5 w-3.5" />
+          </span>
         </Link>
         {/* The language, as its flag. The theme toggle sits in the footer on
             this page, where the language switcher is on the others. */}

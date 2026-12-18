@@ -56,11 +56,17 @@ export function SearchToggle() {
       aria-expanded={open}
       aria-label={open ? t("home.searchClose") : t("home.searchOpen")}
       title={open ? t("home.searchClose") : t("home.searchOpen")}
-      className={`rounded-lg p-2 transition-all duration-150 hover:bg-[var(--accent-subtle)] active:scale-[0.95] ${
-        open ? "text-[var(--primary)]" : "text-[var(--muted)] hover:text-foreground"
-      }`}
+      // A filled colour circle, the same size as the language flag beside it:
+      // bare grey glyphs next to a coloured flag looked unfinished.
+      className="flex h-9 w-9 items-center justify-center rounded-full transition-all duration-150 hover:bg-[var(--accent-subtle)] active:scale-[0.95]"
     >
-      <SearchIcon className="h-5 w-5" />
+      <span
+        className={`flex h-6 w-6 items-center justify-center rounded-full bg-[linear-gradient(135deg,#38bdf8,#2563eb)] text-white ring-1 ring-black/10 dark:ring-white/20 ${
+          open ? "ring-2 ring-[#38bdf8]/60 ring-offset-1 ring-offset-[var(--background)]" : ""
+        }`}
+      >
+        <SearchIcon className="h-3.5 w-3.5" strokeWidth={2.75} />
+      </span>
     </button>
   );
 }
@@ -140,9 +146,9 @@ export function SearchField({
   );
 }
 
-function SearchIcon({ className }: { className?: string }) {
+function SearchIcon({ className, strokeWidth = 2 }: { className?: string; strokeWidth?: number }) {
   return (
-    <svg className={className} fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth={strokeWidth} viewBox="0 0 24 24" aria-hidden>
       <circle cx="11" cy="11" r="7" />
       <path strokeLinecap="round" d="M20 20l-3.5-3.5" />
     </svg>
