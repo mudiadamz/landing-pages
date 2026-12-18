@@ -33,7 +33,8 @@ describe("font sizes follow the device", () => {
     const offenders: string[] = [];
     for (const file of walk(process.cwd())) {
       // This file names the pattern in its own prose, so it would report itself.
-      if (file.endsWith("tests/font-size.test.ts")) continue;
+      // Separators normalised: on Windows the path comes back with backslashes.
+      if (file.replaceAll("\\", "/").endsWith("tests/font-size.test.ts")) continue;
       const source = readFileSync(file, "utf8");
       for (const hit of source.match(PX_TEXT) ?? []) {
         offenders.push(`${file.replace(process.cwd() + "/", "")}: ${hit}`);
