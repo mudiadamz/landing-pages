@@ -127,19 +127,22 @@ export function LinkbioHome({
             /* Plain <img>: the photo can be a local path or an uploaded URL,
                and next/image would need every storage host configured. */
             <span
-              // The portrait on a ring of the storefront's own gradient — primary
-              // into secondary — after kevinpowell.co's photo on its brand
-              // gradient. The inner ring is the page colour, so the photo reads
-              // as sitting IN the gradient rather than bordered by it.
-              className="inline-flex rounded-full bg-[linear-gradient(135deg,var(--primary),var(--secondary))] p-[5px] shadow-md"
+              // The portrait in a glowing "fire and ice" ring that slowly turns
+              // (app/globals.css, .avatar-fire-*; still for reduced motion). The
+              // inner ring is the page colour, so the photo reads as sitting IN
+              // the fire rather than bordered by it.
+              className="relative inline-flex rounded-full p-1"
             >
+              <span aria-hidden className="avatar-fire-halo" />
+              <span aria-hidden className="avatar-fire-glow" />
+              <span aria-hidden className="avatar-fire-ring" />
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 {...photoImg}
                 // The likely largest thing on a phone's first screen.
                 fetchPriority="high"
                 alt={founder.name}
-                className="h-24 w-24 rounded-full object-cover ring-[3px] ring-[var(--background)] sm:h-28 sm:w-28"
+                className="relative h-24 w-24 rounded-full object-cover ring-2 ring-[var(--background)] sm:h-28 sm:w-28"
               />
             </span>
           ) : (

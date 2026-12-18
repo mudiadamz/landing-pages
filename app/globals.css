@@ -858,6 +858,56 @@ input, textarea, select {
   border-radius: 0.5rem;
 }
 
+/* Linkbio founder photo: a "fire and ice" ring. A conic gradient of flame
+   colours with one short cyan arc, in three layers: a wide blurred halo that
+   turns the other way and flickers, a tighter glow, and the crisp ring. Each
+   layer is a circle, so spinning it moves only the colours. Only transform and
+   opacity animate (the blur is static), which keeps it on the compositor. */
+@keyframes avatar-fire-spin {
+  to { transform: rotate(1turn); }
+}
+/* `scale`, not `transform`: the halo also spins, and two animations on
+   `transform` would cancel each other; the separate property composes. */
+@keyframes avatar-fire-flicker {
+  0%, 100% { opacity: 0.75; scale: 1; }
+  30% { opacity: 0.95; scale: 1.04; }
+  55% { opacity: 0.7; scale: 0.99; }
+  80% { opacity: 0.9; scale: 1.03; }
+}
+.avatar-fire-halo,
+.avatar-fire-glow,
+.avatar-fire-ring {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    #ff3d00, #ff9100, #ffd54f, #ff9100, #ff3d00 80%, #22d3ee 88%, #ff3d00 96%
+  );
+}
+.avatar-fire-halo {
+  inset: -10px;
+  filter: blur(14px);
+  animation: avatar-fire-spin 7s linear infinite reverse, avatar-fire-flicker 2.6s ease-in-out infinite;
+}
+.avatar-fire-glow {
+  inset: -4px;
+  filter: blur(5px);
+  opacity: 0.9;
+  animation: avatar-fire-spin 4s linear infinite;
+}
+.avatar-fire-ring {
+  inset: 0;
+  animation: avatar-fire-spin 4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .avatar-fire-halo,
+  .avatar-fire-glow,
+  .avatar-fire-ring {
+    animation: none;
+  }
+}
+
 /* Animations */
 @keyframes fadeInUp {
   from {
