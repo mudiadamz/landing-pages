@@ -10,6 +10,7 @@ import { SearchProvider, SearchToggle } from "./linkbio-search";
 import { LinkbioListing } from "./listing";
 import type { TemplateProps } from "../registry";
 import { translator } from "@/lib/i18n";
+import { fixedImage, responsiveImage } from "@/lib/image-src";
 
 /** Signed-in goes to the panel; everyone else to the login screen. */
 function AccountIcon({ className }: { className?: string }) {
@@ -55,6 +56,10 @@ export function LinkbioHome({
   const showFounder = founder.enabled && !!founder.name.trim();
   // The cover belongs to the founder card, and shows only when that card does.
   const cover = showFounder ? founder.coverUrl.trim() : "";
+  // Resized by Vercel when the address allows it (lib/image-src.ts): the cover
+  // was served at full upload size for a 15rem banner.
+  const coverImg = responsiveImage(cover, [640, 828, 1200, 1920]);
+  const photoImg = fixedImage(founder.photoUrl, 112);
 
   return (
     <SearchProvider query={query} locale={locale}>
@@ -81,7 +86,7 @@ export function LinkbioHome({
           }}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={cover} alt="" className="h-full w-full object-cover" />
+          <img {...coverImg} sizes="100vw" alt="" className="h-full w-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-transparent to-[var(--background)]" />
         </div>
       )}
@@ -130,7 +135,9 @@ export function LinkbioHome({
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={founder.photoUrl}
+                {...photoImg}
+                // The likely largest thing on a phone's first screen.
+                fetchPriority="high"
                 alt={founder.name}
                 className="h-24 w-24 rounded-full object-cover ring-[3px] ring-[var(--background)] sm:h-28 sm:w-28"
               />

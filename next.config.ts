@@ -21,6 +21,10 @@ const nextConfig: NextConfig = {
    */
   output: "standalone",
   images: {
+    // 31 days, up from the 4 hours Vercel kept a resized image: a cache miss
+    // costs 0.5–1 s per thumbnail. Safe because uploads get a new, timestamped
+    // file name — a replaced image is a new URL, never a stale cached one.
+    minimumCacheTTL: 60 * 60 * 24 * 31,
     remotePatterns: [
       {
         protocol: "https",
