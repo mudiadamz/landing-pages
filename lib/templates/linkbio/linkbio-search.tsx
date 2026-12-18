@@ -19,7 +19,15 @@ import { translator, type Locale } from "@/lib/i18n";
  * passes them through, so the homepage stays a server component.
  */
 
-type SearchCtx = { open: boolean; setOpen: (v: boolean) => void; query: string; locale: Locale };
+type SearchCtx = {
+  open: boolean;
+  setOpen: (v: boolean) => void;
+  /** Bumped each time the visitor asks for the field: the field focuses on it. */
+  focusTick: number;
+  openAndFocus: () => void;
+  query: string;
+  locale: Locale;
+};
 
 const Ctx = createContext<SearchCtx | null>(null);
 
@@ -41,21 +49,43 @@ export function SearchProvider({
   // Open when a search is active: arriving on /?q=novel with the field collapsed
   // would show filtered results and no visible reason why.
   const [open, setOpen] = useState(!!query);
-  const value = useMemo(() => ({ open, setOpen, query, locale }), [open, query, locale]);
+  // A counter, not a flag: the icon lives in another component, and a second
+  // tap while the field is already open must focus it again.
+  const [focusTick, setFocusTick] = useState(0);
+  const value = useMemo(
+    () => ({
+      open,
+      setOpen,
+      focusTick,
+      openAndFocus: () => {
+        setOpen(true);
+        setFocusTick((n) => n + 1);
+      },
+      query,
+      locale,
+    }),
+    [open, focusTick, query, locale],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-/** The icon, for the top row beside the account and theme controls. */
+/**
+ * The icon, for the top row beside the account and language controls.
+ *
+ * Always opens and focuses the field, never closes it: the field sits below the
+ * profile, so a tap here has to take the visitor (and the caret) to it. The
+ * field's own × closes it.
+ */
 export function SearchToggle() {
-  const { open, setOpen, locale } = useSearch();
+  const { open, openAndFocus, locale } = useSearch();
   const t = translator(locale);
   return (
     <button
       type="button"
-      onClick={() => setOpen(!open)}
+      onClick={openAndFocus}
       aria-expanded={open}
-      aria-label={open ? t("home.searchClose") : t("home.searchOpen")}
-      title={open ? t("home.searchClose") : t("home.searchOpen")}
+      aria-label={t("home.searchOpen")}
+      title={t("home.searchOpen")}
       // A filled colour circle, the same size as the language flag beside it:
       // bare grey glyphs next to a coloured flag looked unfinished.
       className="flex h-9 w-9 items-center justify-center rounded-full transition-all duration-150 hover:bg-[var(--accent-subtle)] active:scale-[0.95]"
@@ -83,16 +113,16 @@ export function SearchField({
   categories?: string[];
   sort?: string;
 }) {
-  const { open, setOpen, query, locale } = useSearch();
+  const { open, setOpen, focusTick, query, locale } = useSearch();
   const t = translator(locale);
   const inputRef = useRef<HTMLInputElement>(null);
-  // Focus on open, but never steal the caret on a page that loaded WITH a query
-  // — at that point the visitor is reading results, not typing.
-  const openedByUser = useRef(false);
 
+  // Focus only when the visitor asked (focusTick > 0), never on a page that
+  // loaded WITH a query: at that point they are reading results, not typing.
+  // focus() also scrolls the field into view.
   useEffect(() => {
-    if (open && openedByUser.current) inputRef.current?.focus();
-  }, [open]);
+    if (focusTick > 0) inputRef.current?.focus();
+  }, [focusTick]);
 
   if (!open) return null;
 
@@ -126,10 +156,7 @@ export function SearchField({
         ) : (
           <button
             type="button"
-            onClick={() => {
-              openedByUser.current = false;
-              setOpen(false);
-            }}
+            onClick={() => setOpen(false)}
             aria-label={t("home.searchClose")}
             className="-mr-1 shrink-0 rounded-lg p-1.5 text-[var(--muted)] transition-colors hover:text-foreground"
           >

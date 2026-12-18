@@ -90,7 +90,9 @@ export function LinkbioHome({
           back into a website (see below). These sit in the margin above the card
           as bare glyphs with no bar, no border and no wordmark, so they read as
           controls on the page rather than as chrome around it. */}
-      <div className="relative z-10 mx-auto flex w-full max-w-xl items-center justify-end gap-0.5 px-3 pt-3">
+      {/* z-20, above main's z-10: the language menu drops down over the
+          avatar, and at an equal z-index the later main would paint over it. */}
+      <div className="relative z-20 mx-auto flex w-full max-w-xl items-center justify-end gap-0.5 px-3 pt-3">
         <SearchToggle />
         <Link
           href={user ? "/panel" : "/login"}
