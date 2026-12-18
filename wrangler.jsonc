@@ -11,8 +11,10 @@
   "account_id": "da27387f199b569a4a6216cdc58a8d1d",
   "main": "cloudflare/worker.mjs",
 
-  // No routes: admuiux.com and www go to the zone's origin, Vercel. To put the
-  // Worker in front again, add back
+  // No routes: admuiux.com is served by Vercel, and its nameservers are Vercel's
+  // again (since 2026-12-18), so a route here would receive nothing. To put the
+  // Worker in front again, first point the nameservers at the Cloudflare zone
+  // (it must be active), then add back
   //   { "pattern": "admuiux.com/*", "zone_name": "admuiux.com" },
   //   { "pattern": "www.admuiux.com/*", "zone_name": "admuiux.com" }
   // (www is then answered by cloudflare/www-redirect.mjs).

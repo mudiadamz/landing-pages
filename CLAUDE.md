@@ -37,13 +37,17 @@ Ringkasan yang paling sering dilanggar:
   (permintaan Adam: "move back to vercel") — build OpenNext di Windows merusak
   `/login` dan rahasia Worker tidak bisa diubah tanpa men-deploy build itu.
   Env server ada di Vercel: `vercel env add <NAME> production`.
-  - **Registrar admuiux.com masih Vercel** (perpanjangan 2027-02-28);
-    nameserver-nya Cloudflare, dan record zone-nya menunjuk Vercel sebagai origin.
+  - **admuiux.com: registrar dan DNS di Vercel** (`ns1/ns2.vercel-dns.com`,
+    perpanjangan 2027-02-28). Nameserver-nya sempat Cloudflare 2026-12-18, lalu
+    dikembalikan hari itu juga (permintaan Adam): proxy Cloudflare di depan
+    Vercel membuat Vercel melihat IP Cloudflare, bukan IP pengunjung — batas
+    signup per-IP, geo analytics, dan IP Meta CAPI ikut salah.
   - **Cloudflare Workers — bukan produksi, disimpan.** Worker `landing-pages`
     (`wrangler.jsonc`, dibangun `@opennextjs/cloudflare`) **tanpa routes**: hanya
     di `landing-pages.mudi-adamz.workers.dev`, di-deploy hanya dengan
-    `SHIP_CF=1`. Menambah routes kembali (lihat komentar di `wrangler.jsonc`)
-    menaruh Worker di depan admuiux.com lagi. **Di-pin ke Singapura** (placement
+    `SHIP_CF=1`. Menaruhnya di depan admuiux.com lagi butuh nameserver
+    Cloudflare dulu, baru routes (lihat komentar di `wrangler.jsonc`).
+    **Di-pin ke Singapura** (placement
     `aws:ap-southeast-1`, dekat Supabase). Cache data Next = R2 (+ regional
     cache) dan tag di Durable Objects (`open-next.config.ts`) — tanpa itu
     `revalidateTag` diam-diam tidak sampai. Di Workers tiap baca `unstable_cache`
