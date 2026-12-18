@@ -318,18 +318,23 @@ export default async function RootLayout({
             founder: { "@type": "Person", name: "Adam Mudianto" },
           }}
         />
-        <Suspense fallback={null}>
-          <DeferredScripts fullscreenHome={fullscreenHome} />
-        </Suspense>
-        <MarketingScripts />
-        <PwaRegister />
-        <Suspense fallback={null}>
-          <RouteProgress />
-        </Suspense>
-        <SessionTracker />
-        {/* Every client component under here can call useT(). The panel layout
+        {/* Every client component under here can call useT(). Around the
+            scripts and the progress bar too, not just the page: a useT()
+            outside it falls back to the default locale, which made an English
+            page download the Indonesian dictionary as well. The panel layout
             provides its own; nesting is harmless and keeps that one explicit. */}
-        <LocaleProvider locale={locale}>{children}</LocaleProvider>
+        <LocaleProvider locale={locale}>
+          <Suspense fallback={null}>
+            <DeferredScripts fullscreenHome={fullscreenHome} />
+          </Suspense>
+          <MarketingScripts />
+          <PwaRegister />
+          <Suspense fallback={null}>
+            <RouteProgress />
+          </Suspense>
+          <SessionTracker />
+          {children}
+        </LocaleProvider>
       </body>
     </html>
   );
