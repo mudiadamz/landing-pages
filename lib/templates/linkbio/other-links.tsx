@@ -45,9 +45,11 @@ export function OtherLinksButton({ links, locale }: { links: OtherLink[]; locale
         aria-expanded={open}
         aria-label={`${t("home.otherLinks")} (${links.length})`}
         title={t("home.otherLinks")}
-        className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent-subtle)] text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/15 active:scale-[0.96]"
+        // A blue globe, fixed like the social icons' brand colours rather than
+        // the palette's primary: it reads as "the web", next to the networks.
+        className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent-subtle)] text-[#2563eb] transition-colors hover:bg-[var(--primary)]/15 active:scale-[0.96] dark:text-[#60a5fa]"
       >
-        <LinkIcon className="h-5 w-5" />
+        <GlobeIcon className="h-5 w-5" />
       </button>
 
       {open &&
@@ -128,19 +130,21 @@ function hostOf(url: string): string {
   }
 }
 
-function LinkIcon({ className }: { className?: string }) {
+function GlobeIcon({ className }: { className?: string }) {
   return (
-    <svg className={className} fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M10.5 13.5a4 4 0 005.66 0l3-3a4 4 0 10-5.66-5.66l-1 1"
-      />
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M13.5 10.5a4 4 0 00-5.66 0l-3 3a4 4 0 105.66 5.66l1-1"
-      />
+    <svg
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      viewBox="0 0 24 24"
+      aria-hidden
+    >
+      <circle cx="12" cy="12" r="10" />
+      <path d="M2 12h20" />
+      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
     </svg>
   );
 }
